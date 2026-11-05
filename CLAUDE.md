@@ -271,6 +271,16 @@ desfaz isso logo depois de criar.
   linha "DESCONTO - …" (negativa) ou "ACRÉSCIMO - …" depois da manutenção, e
   o TOTAL da coluna já sai certo (`linhasDosAjustes`). Faturamento e diretoria
   lançam, e só em medição aberta.
+- **seletor de base** (locação): cada boletim do Sisloc lido, e cada BM de
+  manutenção da medição sem a base certa, mostra a base do cadastro que achou
+  — pelo nome ou outro nome, e até de outro cliente quando só há uma
+  (`acharBaseEmQualquerCliente`: o cadastro tem o nome do Sisloc, "AEGEA
+  SANEAMENTO…", e a medição o do controle) — com as **parecidas** primeiro
+  (`basesParecidas`, palavras em comum, sem BASE, BLOCO e acento). A pessoa
+  **associa** a uma existente (o nome entra nos outros nomes dela, e da
+  próxima vez vem sozinho) ou **cadastra nova** já com projeto, município,
+  superintendência, bloco e coordenador. O BM não muda: muda o cadastro, e a
+  medição acha a base ao abrir (`basePelaEscolha`, `acertarBaseDoBm`).
 - **posição** (locação): a vaga de um equipamento na frente. A **troca** não é
   equipamento a mais: o Sisloc marca "Subs." no que SAIU, e o substituto entra
   no dia seguinte (ou no mesmo dia), na mesma ficha, do mesmo tipo ou do mesmo

@@ -7,7 +7,8 @@ import { Aviso, Botao, Painel, Selo } from "@/components/ui";
 import { emReais } from "@/lib/medicoes/dinheiro";
 import { ROTULO_SITUACAO, TOM_SITUACAO, situacaoLida } from "@/lib/medicoes/medicoes";
 import type { CargaDaMedicao } from "../dados";
-import { incluirBms, lerBmDoPdf, tirarBm, type BmLido, type PdfDeBm } from "../acoes";
+import { acertarBaseDoBm, incluirBms, lerBmDoPdf, tirarBm, type BmLido, type PdfDeBm } from "../acoes";
+import { escolhaInicial, SeletorDaBase, type EscolhaDaBase } from "../escolha-da-base";
 
 type Carga = Extract<CargaDaMedicao, { ok: true }>;
 
@@ -20,6 +21,16 @@ type Carga = Extract<CargaDaMedicao, { ok: true }>;
  * a não ser que o mês esteja dividido por superintendência (0025): aí a soma
  * cairia inteira em cada medição, e a manutenção é só a dos BMs arrastados.
  */
+/**
+ * A escolha com que o BM chega ao seletor: a base que ele já acha, quando
+ * acha (falta só completar), ou a parecida, ou uma nova.
+ */
+function escolhaInicialDoBm(b: Carga["bms"][number]): EscolhaDaBase {
+  const id = (b.base as { id?: number } | null)?.id;
+  if (id) return { tipo: "existente", id };
+  return escolhaInicial([], b.cliente, b.base_nome);
+}
+
 export function ManutencaoDaArea({ carga, podeMexer }: { carga: Carga; podeMexer: boolean }) {
   const router = useRouter();
   const entrada = useRef<HTMLInputElement>(null);
@@ -27,9 +38,14 @@ export function ManutencaoDaArea({ carga, podeMexer }: { carga: Carga; podeMexer
   const [lidos, setLidos] = useState<PdfDeBm[]>([]);
   const [lendo, setLendo] = useState(0);
   const [arrastando, setArrastando] = useState(false);
-  const [aberto, setAberto] = useState(bms.length === 0);
+  // Abre sozinho sem BM nenhum, ou com BM pedindo a base.
+  const [aberto, setAberto] = useState(bms.length === 0 || bms.some((b) => !b.base || !b.base.municipio));
   const [erro, setErro] = useState<string | null>(null);
   const [ocupado, iniciar] = useTransition();
+  // O BM cuja base não está no cadastro, ou está sem os dados da AEGEA: a
+  // escolha de cada um, até salvar.
+  const semBase = bms.filter((b) => !b.base || !b.base.municipio);
+  const [escolhas, setEscolhas] = useState<Record<number, EscolhaDaBase>>({});
 
   const jaTem = new Set(bms.map((b) => b.boletim_id));
   const novos = new Map<number, BmLido & { arquivo: string }>();
@@ -185,10 +201,7 @@ export function ManutencaoDaArea({ carga, podeMexer }: { carga: Carga; podeMexer
                       <td className="py-1.5 pr-3">
                         {b.base_nome}
                         {!b.base ? (
-                          // Sem ficha no cadastro: o que se acerta é a base do BM, no próprio boletim.
-                          <Link href={`/boletins/${b.boletim_id}`} className="ml-2 text-manutencao underline">
-                            base fora do cadastro — abrir o BM e trocar a base
-                          </Link>
+                          <span className="ml-2 text-manutencao">base fora do cadastro{podeMexer ? " — escolha abaixo" : ""}</span>
                         ) : (
                           !b.base.municipio && (
                             <Link href={`/bases?base=${encodeURIComponent(b.base.nome)}`} className="ml-2 text-manutencao underline">
@@ -225,6 +238,57 @@ export function ManutencaoDaArea({ carga, podeMexer }: { carga: Carga; podeMexer
                 })}
               </tbody>
             </table>
+          </div>
+        )}
+
+        {podeMexer && semBase.length > 0 && (
+          <div className="space-y-3 rounded-xl border border-manutencao/40 p-3">
+            <p className="text-sm font-semibold">
+              {semBase.length} BM(s) sem a base certa no cadastro
+              <span className="block text-xs font-normal text-texto-3">
+                Associe a uma base que já existe (o nome do BM vira outro nome dela, e da próxima vez ela vem sozinha) ou
+                cadastre a base com os dados da AEGEA. O BM não muda.
+              </span>
+            </p>
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              {semBase.map((b) => {
+                const valor = escolhas[b.boletim_id] ?? escolhaInicialDoBm(b);
+                return (
+                  <div key={b.boletim_id} className="min-w-0 space-y-2 rounded-lg border border-borda bg-superficie p-3">
+                    <p className="truncate text-xs" title={b.base_nome}>
+                      <span className="font-semibold">{b.documento}</span> · {b.base_nome}
+                    </p>
+                    <SeletorDaBase
+                      nome={b.base_nome}
+                      cliente={b.cliente}
+                      bases={carga.bases}
+                      valor={valor}
+                      aoMudar={(e) => setEscolhas((x) => ({ ...x, [b.boletim_id]: e }))}
+                      desligado={ocupado}
+                    />
+                    <Botao
+                      variante="primario"
+                      disabled={ocupado}
+                      onClick={() =>
+                        iniciar(async () => {
+                          setErro(null);
+                          const r = await acertarBaseDoBm(m.id, b.boletim_id, valor);
+                          if (!r.ok) return setErro(r.erro ?? "Não deu certo.");
+                          setEscolhas((x) => {
+                            const y = { ...x };
+                            delete y[b.boletim_id];
+                            return y;
+                          });
+                          router.refresh();
+                        })
+                      }
+                    >
+                      {valor.tipo === "nova" ? "Cadastrar a base" : "Associar à base"}
+                    </Botao>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         )}
       </div>

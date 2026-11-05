@@ -151,6 +151,8 @@ test("o nome com traços já diz projeto, município, superintendência e bloco"
     superintendencia: null,
     bloco: "BLOCO 1",
   });
+  // o BASE da frente não é projeto
+  e(sugestaoDaBase("BASE GRANDE DIAMETRO BOTAFOGO - CAV").projeto, "GRANDE");
 });
 
 test("patrimônio: entre parênteses no fim, e só se tiver número", () => {

@@ -101,7 +101,8 @@ export function sugestaoDaBase(nome: string): {
   if (partes.length >= 4) {
     return { projeto: partes[0], municipio: partes[1], superintendencia: partes[2], bloco: blocoNome };
   }
-  return { projeto: nome.split(/\s+/)[0] || null, municipio: null, superintendencia: null, bloco: blocoNome };
+  // O "BASE" da frente ("BASE GRANDE DIAMETRO BOTAFOGO") não é projeto.
+  return { projeto: nome.replace(/^\s*BASE\s+/i, "").split(/\s+/)[0] || null, municipio: null, superintendencia: null, bloco: blocoNome };
 }
 
 /**

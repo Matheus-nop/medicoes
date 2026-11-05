@@ -2,7 +2,7 @@
 
 import { strictEqual as e, deepStrictEqual } from "node:assert/strict";
 import { test } from "node:test";
-import { acharBase, basesDoCliente, dadosDoBoletimNovo, proximoDocumento, regionaisDosBoletins, regionalDoBoletim } from "./bases.ts";
+import { acharBase, acharBaseEmQualquerCliente, basesDoCliente, basesParecidas, dadosDoBoletimNovo, proximoDocumento, regionaisDosBoletins, regionalDoBoletim } from "./bases.ts";
 
 const CLI = "AEGEA SANEAMENTO E PARTICIPAÇÕES S.A";
 
@@ -92,4 +92,33 @@ test("o BASE da frente do Sisloc não abre base nova", () => {
   e(acharBase(bases, CLI, "BASE SUL - ROCHA")?.regional, "SUL");
   e(acharBase(bases, CLI, "BASE COMUNIDADES- GÁVEA")?.nome, "COMUNIDADES - GÁVEA");
   e(acharBase(bases, CLI, "BASEADO"), null);
+});
+
+test("as bases parecidas: as palavras em comum mandam, o BASE da frente e os acentos não", () => {
+  const bases = [
+    { cliente: CLI, nome: "GRANDE DIÂMETRO - CENTRO SUL", apelidos: [] },
+    { cliente: CLI, nome: "BASE GRANDE DIÂMETRO - RIO NORTE", apelidos: [] },
+    { cliente: CLI, nome: "VCG - SÃO GONÇALO - BLOCO 1", apelidos: [] },
+    { cliente: "OUTRO", nome: "GRANDE DIAMETRO - CENTRO SUL", apelidos: [] },
+  ];
+  const p = basesParecidas(bases, "BASE GRANDE DIAMETRO CENTRO SUL", CLI);
+  e(p[0].nome, "GRANDE DIÂMETRO - CENTRO SUL");
+  e(p[0].cliente, CLI); // no empate, o mesmo cliente vem antes
+  e(p[1].cliente, "OUTRO");
+  e(p.some((b) => b.nome.startsWith("VCG")), false);
+  // o outro nome também conta
+  const comApelido = [{ cliente: CLI, nome: "CENTRO SUL", apelidos: ["BASE BOTAFOGO - CAV"] }];
+  e(basesParecidas(comApelido, "BASE GRANDE DIAMETRO BOTAFOGO - CAV")[0]?.nome, "CENTRO SUL");
+  deepStrictEqual(basesParecidas(bases, "BASE"), []);
+});
+
+test("acha a base de outro cliente pelo nome, mas não chuta entre duas", () => {
+  const bases = [
+    { cliente: "AEGEA SANEAMENTO", nome: "VCG - SÃO GONÇALO - BLOCO 1", apelidos: [] },
+    { cliente: "AEGEA SANEAMENTO", nome: "NORTE - MÉIER", apelidos: [] },
+    { cliente: "RIO MAIS", nome: "NORTE - MEIER", apelidos: [] },
+  ];
+  e(acharBaseEmQualquerCliente(bases, "ÁGUAS DO RIO / AEGEA", "VCG - SAO GONCALO - BLOCO 1")?.cliente, "AEGEA SANEAMENTO");
+  e(acharBaseEmQualquerCliente(bases, "ÁGUAS DO RIO / AEGEA", "NORTE - MEIER"), null);
+  e(acharBaseEmQualquerCliente(bases, "RIO MAIS", "NORTE - MEIER")?.cliente, "RIO MAIS");
 });

@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { acharBase, type Base } from "@/lib/medicoes/bases";
+import { acharBase, acharBaseEmQualquerCliente, type Base } from "@/lib/medicoes/bases";
 import {
   boletinsDoPdf,
   lerBoletimDeLocacao,
@@ -13,6 +13,7 @@ import {
 import { documentoDoBoletim } from "@/lib/medicoes/medicoes";
 import { linhasDoPdf } from "@/lib/medicoes/pdf";
 import { quemLanca } from "@/lib/medicoes/papeis";
+import type { EscolhaDaBase } from "./escolha-da-base";
 
 export interface Resultado {
   ok: boolean;
@@ -48,6 +49,59 @@ export async function lerPdf(dados: FormData): Promise<PdfLido> {
 }
 
 const mesDe = (d: string) => `${d.slice(0, 7)}-01`;
+
+type Supabase = Awaited<ReturnType<typeof createClient>>;
+
+/**
+ * A base que a pessoa escolheu para um nome do Sisloc. A existente guarda o
+ * nome nos outros nomes dela (quando ainda não o tem), para o próximo boletim
+ * chegar sozinho. A nova entra no cadastro com os dados da AEGEA digitados —
+ * e, se já existir uma com esse nome no cliente, vale a que existe.
+ */
+async function basePelaEscolha(
+  supabase: Supabase,
+  cadastro: Base[],
+  cliente: string,
+  nome: string,
+  escolha: EscolhaDaBase,
+  extra: Partial<Pick<Base, "local_obra" | "responsavel" | "email" | "telefone">>,
+  usuario: string,
+): Promise<Base | string> {
+  if (escolha.tipo === "existente") {
+    const base = cadastro.find((b) => b.id === escolha.id);
+    if (!base) return `A base escolhida para ${nome} não está mais no cadastro.`;
+    if (!acharBase([base], base.cliente, nome)) {
+      const apelidos = [...(base.apelidos ?? []), nome.trim()];
+      const { error } = await supabase.from("bases").update({ apelidos, atualizado_por: usuario }).eq("id", base.id);
+      if (!error) base.apelidos = apelidos;
+    }
+    return base;
+  }
+  const t = (v: string) => v.trim().replace(/\s+/g, " ").toUpperCase() || null;
+  const bloco = /\d+/.exec(escolha.bloco);
+  const { data: criada, error } = await supabase
+    .from("bases")
+    .insert({
+      cliente: cliente.trim(),
+      nome: nome.trim().replace(/\s+/g, " "),
+      ...extra,
+      projeto: t(escolha.projeto),
+      municipio: t(escolha.municipio),
+      superintendencia: t(escolha.superintendencia),
+      bloco: bloco ? `BLOCO ${Number(bloco[0])}` : t(escolha.bloco),
+      coordenador: escolha.coordenador.trim().replace(/\s+/g, " ") || null,
+      atualizado_por: usuario,
+    })
+    .select("*")
+    .single();
+  if (error) {
+    const ja = error.code === "23505" ? acharBase(cadastro, cliente, nome) : null;
+    if (ja) return ja;
+    return recado(error, `cadastrar a base ${nome}`);
+  }
+  cadastro.push(criada as Base);
+  return criada as Base;
+}
 const chave = (t: string | null | undefined) => (t ?? "").trim().toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ");
 
 /** Para onde vão os boletins: uma medição aberta, ou a do cliente e da superintendência no mês de cada um. */
@@ -67,7 +121,7 @@ type MedicaoDoDestino = { id: number; cliente: string; mes: string; superintende
  */
 export async function gravarBoletins(
   destino: DestinoDosBoletins,
-  lidos: { arquivo: string; boletim: BoletimDeLocacao }[],
+  lidos: { arquivo: string; boletim: BoletimDeLocacao; base?: EscolhaDaBase }[],
 ): Promise<Resultado & { medicoes?: number[] }> {
   if (lidos.length === 0) return { ok: false, erro: "Nenhum boletim para gravar." };
   if ("cliente" in destino) {
@@ -155,11 +209,17 @@ export async function gravarBoletins(
     return nova.id;
   };
 
-  for (const { arquivo, boletim: b } of lidos) {
+  for (const { arquivo, boletim: b, base: escolha } of lidos) {
     const medicaoId = await medicaoDoMes(mesDe(b.periodo_inicio));
     if (typeof medicaoId === "string") return { ok: false, erro: medicaoId };
 
-    let base = acharBase(cadastro, cliente, b.base);
+    const localObra = b.entrega.slice(b.base.length).replace(/^\s*-\s*/, "") || null;
+    let base: Base | null = null;
+    if (escolha) {
+      const r = await basePelaEscolha(supabase, cadastro, cliente, b.base, escolha, { local_obra: localObra }, auth.user.id);
+      if (typeof r === "string") return { ok: false, erro: r };
+      base = r;
+    } else base = acharBaseEmQualquerCliente(cadastro, cliente, b.base);
     if (!base) {
       const s = sugestaoDaBase(b.base);
       const { data: criada, error } = await supabase
@@ -523,5 +583,40 @@ export async function excluirMedicao(id: number): Promise<Resultado> {
   if (error) return { ok: false, erro: recado(error, "excluir a medição") };
   if (!data?.length) return { ok: false, erro: "Só a diretoria exclui medição." };
   revalidatePath("/locacao");
+  return { ok: true };
+}
+
+/**
+ * A base de um BM de manutenção que não achou a sua no cadastro: associa o
+ * nome dele a uma base que já existe (entra nos outros nomes dela), ou
+ * cadastra a base com o cliente, o nome, o contato e o local do próprio BM e
+ * os dados da AEGEA digitados. O BM não muda — nem pode, se estiver fechado:
+ * quem muda é o cadastro, e a medição acha a base na hora de abrir.
+ */
+export async function acertarBaseDoBm(medicaoId: number, boletimId: number, escolha: EscolhaDaBase): Promise<Resultado> {
+  const supabase = await createClient();
+  const { data: auth } = await supabase.auth.getUser();
+  if (!auth.user) return { ok: false, erro: "Sessão expirada. Entre de novo." };
+  const { data: bm, error: eb } = await supabase
+    .from("boletins")
+    .select("cliente, base, contato, email, telefone, local_obra")
+    .eq("id", boletimId)
+    .maybeSingle();
+  if (eb) return { ok: false, erro: recado(eb, "ler o BM") };
+  if (!bm?.base?.trim()) return { ok: false, erro: "O BM não diz a base: abra o BM e escreva a base nele." };
+  const { data: bases, error: ec } = await supabase.from("bases").select("*");
+  if (ec) return { ok: false, erro: recado(ec, "ler o cadastro de bases") };
+  const r = await basePelaEscolha(
+    supabase,
+    (bases ?? []) as Base[],
+    bm.cliente,
+    bm.base,
+    escolha,
+    { responsavel: bm.contato, email: bm.email, telefone: bm.telefone, local_obra: bm.local_obra },
+    auth.user.id,
+  );
+  if (typeof r === "string") return { ok: false, erro: r };
+  revalidatePath(`/locacao/${medicaoId}`);
+  revalidatePath("/bases");
   return { ok: true };
 }

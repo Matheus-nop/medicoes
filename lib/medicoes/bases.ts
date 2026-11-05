@@ -173,3 +173,66 @@ export function dadosDoBoletimNovo(
     modelo: base?.modelo ?? anterior?.modelo ?? modeloDoCliente(cliente),
   };
 }
+
+// As palavras que não dizem qual é a base: "BASE GRANDE DIÂMETRO - RIO NORTE"
+// e "GRANDE DIAMETRO RIO NORTE" são a mesma.
+const PALAVRAS_VAZIAS = new Set(["BASE", "BLOCO", "DE", "DO", "DA", "DOS", "DAS", "E"]);
+const palavrasDaBase = (nome: string) =>
+  new Set(
+    chaveDoDestino("", nome)
+      .slice(1)
+      .split(" ")
+      .filter((p) => p && !PALAVRAS_VAZIAS.has(p)),
+  );
+
+/**
+ * As bases do cadastro mais parecidas com um nome que não bateu — para a
+ * pessoa escolher em vez de abrir uma base nova. A nota é a parte das
+ * palavras em comum (pelo nome e pelos outros nomes), e a base do mesmo
+ * cliente vem antes no empate. Só entra quem tem ao menos uma palavra em
+ * comum; as `max` primeiras.
+ */
+export function basesParecidas<T extends Pick<Base, "cliente" | "nome"> & { apelidos?: string[] | null }>(
+  bases: T[],
+  nome: string,
+  cliente = "",
+  max = 6,
+): T[] {
+  const alvo = palavrasDaBase(nome);
+  if (alvo.size === 0) return [];
+  const doCliente = chaveDoDestino(cliente, "");
+  const nota = (b: T) =>
+    Math.max(
+      ...[b.nome, ...(b.apelidos ?? [])].map((n) => {
+        const p = palavrasDaBase(n);
+        const comum = [...p].filter((x) => alvo.has(x)).length;
+        return comum / Math.max(alvo.size, p.size);
+      }),
+    );
+  return bases
+    .map((b) => ({ b, n: nota(b), mesmo: cliente && chaveDoDestino(b.cliente, "") === doCliente ? 1 : 0 }))
+    .filter((x) => x.n > 0)
+    .sort((a, b) => b.n - a.n || b.mesmo - a.mesmo || a.b.nome.localeCompare(b.b.nome))
+    .slice(0, max)
+    .map((x) => x.b);
+}
+
+/**
+ * A base pelo nome, em qualquer cliente: a do cliente dado manda; senão, a
+ * única do cadastro com esse nome (ou outro nome). O cadastro guarda a base
+ * com o nome do cliente do Sisloc ("AEGEA SANEAMENTO…"), e a medição de
+ * locação é do cliente do controle ("ÁGUAS DO RIO / AEGEA"). Com duas de
+ * clientes diferentes, não chuta.
+ */
+export function acharBaseEmQualquerCliente<T extends Pick<Base, "cliente" | "nome"> & { apelidos?: string[] | null }>(
+  bases: T[],
+  cliente: string,
+  nome: string | null | undefined,
+): T | null {
+  if (!nome?.trim()) return null;
+  const doCliente = acharBase(bases, cliente, nome);
+  if (doCliente) return doCliente;
+  const k = chaveDaBase("", nome);
+  const todas = bases.filter((b) => [b.nome, ...(b.apelidos ?? [])].some((n) => chaveDaBase("", n) === k));
+  return todas.length === 1 ? todas[0] : null;
+}

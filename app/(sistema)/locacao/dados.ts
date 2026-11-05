@@ -68,16 +68,19 @@ export type CargaDaLista =
       ok: true;
       medicoes: (MedicaoDeLocacao & { boletins: number; total: number })[];
       clientes: string[];
+      /** O cadastro, para o seletor de base da importação. */
+      bases: Base[];
     }
   | { ok: false; erro: string; faltaMigracao: boolean };
 
 /** As medições de locação, da mais nova para a mais antiga, e os clientes que a casa já usa. */
 export async function carregarMedicoes(): Promise<CargaDaLista> {
   const supabase = await createClient();
-  const [medicoes, boletins, regioes] = await Promise.all([
+  const [medicoes, boletins, regioes, bases] = await Promise.all([
     supabase.from("locacao_medicoes").select("*").order("mes", { ascending: false }),
     supabase.from("locacao_boletins").select("medicao_id, total_sisloc"),
     supabase.from("controle_regioes").select("cliente"),
+    supabase.from("bases").select("*").order("nome"),
   ]);
   const erro = medicoes.error ?? boletins.error;
   if (erro) return { ok: false, erro: erro.message, faltaMigracao: erro.code === "42P01" };
@@ -95,6 +98,7 @@ export async function carregarMedicoes(): Promise<CargaDaLista> {
     ok: true,
     medicoes: ((medicoes.data ?? []) as MedicaoDeLocacao[]).map((m) => ({ ...m, ...(por.get(m.id) ?? { boletins: 0, total: 0 }) })),
     clientes,
+    bases: (bases.data ?? []) as Base[],
   };
 }
 
@@ -113,7 +117,7 @@ export type CargaDaMedicao =
        * há algum, a manutenção da planilha são eles, um por linha com o total; sem nenhum,
        * a soma automática dos boletins do mês (`manutencao`).
        */
-      bms: (BmNaMedicao & { boletim_id: number; situacao: string; valor: number; arquivo: string | null })[];
+      bms: (BmNaMedicao & { boletim_id: number; cliente: string; situacao: string; valor: number; arquivo: string | null })[];
       bases: Base[];
       /**
        * O mês do cliente está dividido em mais de uma medição (uma por
@@ -165,18 +169,19 @@ export async function carregarMedicao(id: number): Promise<CargaDaMedicao> {
     return !!(x && (x.projeto || x.municipio || x.superintendencia || x.bloco));
   };
   const soNome = (n: string) => chaveDaBase("", n).split("|")[1];
+  // E a base associada pelo seletor pode ser de outro cliente (o cadastro tem
+  // o nome do Sisloc, "AEGEA SANEAMENTO…"): sem a do cliente, vale a única
+  // com esse nome que tem os dados — ou a única com esse nome.
   const daBase = (nome: string, cliente = m.cliente) => {
     const achada = acharBase(cadastro, cliente, nome);
     if (!nome.trim() || temAegea(achada)) return achada as (Base & BaseDaPlanilha) | null;
     const k = soNome(nome);
     const fichas = new Set([chaveDaFicha(cliente, vinculos), chaveDoMeu]);
-    const outra = cadastro.find(
-      (b) =>
-        temAegea(b) &&
-        fichas.has(chaveDaFicha(b.cliente, vinculos)) &&
-        [b.nome, ...((b as { apelidos?: string[] | null }).apelidos ?? [])].some((n) => soNome(n) === k),
-    );
-    return (outra ?? achada) as (Base & BaseDaPlanilha) | null;
+    const mesmas = cadastro.filter((b) => [b.nome, ...(b.apelidos ?? [])].some((n) => soNome(n) === k));
+    const comDados = mesmas.filter(temAegea);
+    const outra =
+      comDados.find((b) => fichas.has(chaveDaFicha(b.cliente, vinculos))) ?? (comDados.length === 1 ? comDados[0] : undefined);
+    return (outra ?? achada ?? (mesmas.length === 1 ? mesmas[0] : null)) as (Base & BaseDaPlanilha) | null;
   };
 
   const lista = (boletins.data ?? []) as BoletimImportado[];
@@ -268,6 +273,7 @@ export async function carregarMedicao(id: number): Promise<CargaDaMedicao> {
     bms = ((info.data ?? []) as { id: number; numero: string; referencia: string | null; documento: string | null; base: string | null; cliente: string; situacao: string; valor: unknown }[])
       .map((b) => ({
         boletim_id: b.id,
+        cliente: b.cliente,
         documento: documentoDoBoletim(b),
         base_nome: b.base ?? "Sem base",
         base: daBase(b.base ?? "", b.cliente),

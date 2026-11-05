@@ -214,7 +214,7 @@ export function Medicao({
           titulo="Importar os PDFs do Sisloc"
           descricao={`Só os boletins de ${m.superintendencia ?? "esta medição"} de ${mesPorExtenso(m.mes)}. Os de outra superintendência vão pela lista de medições.`}
         >
-          <Importador clientes={clientes} clienteInicial={m.cliente} medicaoId={m.id} aoGravar="ficar" />
+          <Importador clientes={clientes} clienteInicial={m.cliente} medicaoId={m.id} bases={carga.bases} aoGravar="ficar" />
         </Painel>
       )}
 
