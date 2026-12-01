@@ -11,6 +11,7 @@ import {
   totalLido,
 } from "@/lib/medicoes/locacao";
 import { gravarBoletins, lerPdf, type PdfLido } from "./acoes";
+import type { Vinculo } from "@/lib/medicoes/arquivo";
 import { escolhaInicial, SeletorDaBase, type BaseParaEscolher, type EscolhaDaBase } from "./escolha-da-base";
 import { mesPorExtenso } from "./formato";
 
@@ -28,6 +29,7 @@ export function Importador({
   superintendencias = [],
   medicaoId,
   bases = [],
+  vinculos = [],
   aoGravar,
 }: {
   clientes: string[];
@@ -38,6 +40,8 @@ export function Importador({
   medicaoId?: number;
   /** O cadastro, para escolher a base de cada boletim. */
   bases?: BaseParaEscolher[];
+  /** Os nomes de cliente ligados: a ficha se procura no grupo do cliente. */
+  vinculos?: Vinculo[];
   /** Para onde ir depois: a medição gravada, por padrão. */
   aoGravar?: "ficar";
 }) {
@@ -63,7 +67,7 @@ export function Importador({
       dados.set("pdf", f);
       const r = await lerPdf(dados);
       if (r.ok) {
-        const inicial = escolhaInicial(bases, cliente, r.boletim.base);
+        const inicial = escolhaInicial(bases, cliente, r.boletim.base, vinculos);
         setEscolhas((x) => ({ ...x, [r.arquivo]: x[r.arquivo] ?? inicial }));
       }
       // O mesmo boletim arrastado de novo troca o de antes na lista.
@@ -203,7 +207,8 @@ export function Importador({
                     nome={b.base}
                     cliente={cliente}
                     bases={bases}
-                    valor={escolhas[l.arquivo] ?? escolhaInicial(bases, cliente, b.base)}
+                    vinculos={vinculos}
+                    valor={escolhas[l.arquivo] ?? escolhaInicial(bases, cliente, b.base, vinculos)}
                     aoMudar={(e) => setEscolhas((x) => ({ ...x, [l.arquivo]: e }))}
                     desligado={gravando}
                   />
@@ -234,7 +239,7 @@ export function Importador({
                   bons.map((b) => ({
                     arquivo: b.arquivo,
                     boletim: b.boletim,
-                    base: escolhas[b.arquivo] ?? escolhaInicial(bases, cliente, b.boletim.base),
+                    base: escolhas[b.arquivo] ?? escolhaInicial(bases, cliente, b.boletim.base, vinculos),
                   })),
                 );
                 if (!r.ok) return setErro(r.erro ?? "Não deu certo.");

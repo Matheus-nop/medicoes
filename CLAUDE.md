@@ -271,16 +271,35 @@ desfaz isso logo depois de criar.
   linha "DESCONTO - …" (negativa) ou "ACRÉSCIMO - …" depois da manutenção, e
   o TOTAL da coluna já sai certo (`linhasDosAjustes`). Faturamento e diretoria
   lançam, e só em medição aberta.
-- **seletor de base** (locação): cada boletim do Sisloc lido, e cada BM de
-  manutenção da medição sem a base certa, mostra a base do cadastro que achou
-  — pelo nome ou outro nome, e até de outro cliente quando só há uma
-  (`acharBaseEmQualquerCliente`: o cadastro tem o nome do Sisloc, "AEGEA
-  SANEAMENTO…", e a medição o do controle) — com as **parecidas** primeiro
-  (`basesParecidas`, palavras em comum, sem BASE, BLOCO e acento). A pessoa
-  **associa** a uma existente (o nome entra nos outros nomes dela, e da
-  próxima vez vem sozinho) ou **cadastra nova** já com projeto, município,
-  superintendência, bloco e coordenador. O BM não muda: muda o cadastro, e a
-  medição acha a base ao abrir (`basePelaEscolha`, `acertarBaseDoBm`).
+- **grupo do cliente** (locação): a AEGEA aparece no Sisloc com cinco nomes
+  ("AEGEA SANEAMENTO E PARTICIPAÇÕES S.A", "AGUAS DO RIO 1 SPE S.A", "AGUAS
+  DO RIO 4 SPE S.A", "… - COMERCIAL") e a medição é do "ÁGUAS DO RIO /
+  AEGEA". Os cinco estão ligados a ele pelo **vínculo** (0012), e a mesma base
+  tem ficha em mais de um. A ficha de uma base se acha **no grupo** — pelo
+  nome ou outro nome, sem o "BASE" da frente —, ficando com a **completa**
+  (município, superintendência e bloco), depois a do mesmo nome de cliente
+  (`acharFicha`, `fichaCompleta`). A Rio+ é outro grupo.
+  `juntar-fichas-da-aegea.sql` (com a prévia `previa-juntar-fichas-da-aegea.sql`)
+  fez o acerto de uma vez: os vínculos, as fichas duplicadas que a importação
+  criou vazias, o município inventado e a RIO NORTE (BLOCO 4).
+- **seletor de base** (locação): cada boletim do Sisloc lido mostra a ficha
+  que achou; sem a do nome, já vem escolhida a **parecida** completa do grupo
+  quando o nome bate em boa parte (`semelhancaDeNomes` ≥ 0,6 — a "CORTADOS -
+  BONSUCESSO" da locação é a "CORTADOS - NORTE" da manutenção), e a lista traz
+  as parecidas primeiro (`basesParecidas`). **Associar** a uma existente
+  guarda o nome nos outros nomes dela (da próxima vez vem sozinho);
+  **cadastrar nova** já pede projeto, município, superintendência, bloco e
+  coordenador. Depois de importado, "**Trocar ficha**" em cada base da
+  medição (`trocarFichaDoBoletim`) e em cada BM (`acertarBaseDoBm`, que grava
+  a escolha em `locacao_manutencoes.base_id`, 0027) — a ficha vazia já abre
+  com o seletor. A sugestão pelo nome (`sugestaoDaBase`) só dá o projeto e o
+  bloco: município e superintendência não se inventam.
+- **casamento** (locação): a manutenção casa com a locação pela **ficha** —
+  o BM e o boletim do Sisloc da mesma base. A medição mostra, em cada base,
+  "Manutenção que casa", e em cada BM "casa com a locação de …" ou "não casa";
+  o resumo do PDF junta por município · superintendência · bloco pela chave,
+  sem espaço, acento nem maiúscula. `diagnostico-bases-da-locacao.sql` (só lê)
+  diz, medição a medição, o que casou e o que não.
 - **posição** (locação): a vaga de um equipamento na frente. A **troca** não é
   equipamento a mais: o Sisloc marca "Subs." no que SAIU, e o substituto entra
   no dia seguinte (ou no mesmo dia), na mesma ficha, do mesmo tipo ou do mesmo
@@ -422,7 +441,9 @@ desfaz isso logo depois de criar.
       planilha digitada. `0023` **aplicada**. A `0024` traz os BMs de
       manutenção da área para dentro da medição, pelo PDF deles, uma linha por
       BM. A `0025` separa a medição por superintendência e a fecha
-      (**aplicada**); a `0026`, os descontos e acréscimos (falta aplicar). Depois: a
+      (**aplicada**); a `0026`, os descontos e acréscimos (**aplicada**); a
+      `0027`, a ficha escolhida para o BM (falta aplicar), com o acerto das
+      fichas da AEGEA (`juntar-fichas-da-aegea.sql`). Depois: a
       tabela de preço por contrato e a locação alimentando o controle.
 - As provas de RLS de todas as migrações estão em
-  `supabase/scripts/provar-as-travas.sql` (trechos 1 a 26).
+  `supabase/scripts/provar-as-travas.sql` (trechos 1 a 27).

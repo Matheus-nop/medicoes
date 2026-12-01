@@ -2,7 +2,7 @@
 
 import { strictEqual as e, deepStrictEqual } from "node:assert/strict";
 import { test } from "node:test";
-import { acharBase, acharBaseEmQualquerCliente, basesDoCliente, basesParecidas, dadosDoBoletimNovo, proximoDocumento, regionaisDosBoletins, regionalDoBoletim } from "./bases.ts";
+import { acharBase, acharBaseEmQualquerCliente, acharFicha, basesDoCliente, basesParecidas, semelhancaDeNomes, dadosDoBoletimNovo, proximoDocumento, regionaisDosBoletins, regionalDoBoletim } from "./bases.ts";
 
 const CLI = "AEGEA SANEAMENTO E PARTICIPAÇÕES S.A";
 
@@ -121,4 +121,35 @@ test("acha a base de outro cliente pelo nome, mas não chuta entre duas", () => 
   e(acharBaseEmQualquerCliente(bases, "ÁGUAS DO RIO / AEGEA", "VCG - SAO GONCALO - BLOCO 1")?.cliente, "AEGEA SANEAMENTO");
   e(acharBaseEmQualquerCliente(bases, "ÁGUAS DO RIO / AEGEA", "NORTE - MEIER"), null);
   e(acharBaseEmQualquerCliente(bases, "RIO MAIS", "NORTE - MEIER")?.cliente, "RIO MAIS");
+});
+
+test("a ficha no grupo do cliente: a completa ganha, de qualquer nome de cliente ligado", () => {
+  const grupo = (c: string) => (/AEGEA|AGUAS DO RIO|ÁGUAS DO RIO/i.test(c) ? "AEGEA" : c);
+  const bases = [
+    { id: 1, cliente: "ÁGUAS DO RIO / AEGEA", nome: "VCG - CAV - PENHA", apelidos: [], municipio: null, superintendencia: null, bloco: "BLOCO 4" },
+    { id: 2, cliente: "AEGEA SANEAMENTO E PARTICIPACOES S.A", nome: "VCG - CAV - PENHA", apelidos: [], municipio: "PENHA", superintendencia: "VCG - CAV - PENHA", bloco: "BLOCO 4" },
+    { id: 3, cliente: "AGUAS DO RIO 4 SPE S.A", nome: "BASE GRANDE DIÂMETRO - RIO NORTE", apelidos: [], municipio: "VILA KOSMOS", superintendencia: "X", bloco: "BLOCO 4", coordenador: "CAMILA" },
+    { id: 4, cliente: "ÁGUAS DO RIO / AEGEA", nome: "BASE GRANDE DIÂMETRO - RIO NORTE", apelidos: [], municipio: "VILA KOSMOS", superintendencia: "X", bloco: "BLOCO 1" },
+    { id: 5, cliente: "RIO + SANEAMENTO BL3 S.A", nome: "VCG - CAV - PENHA", apelidos: [], municipio: "OUTRA", superintendencia: "OUTRA", bloco: "BLOCO 3" },
+    { id: 6, cliente: "AEGEA SANEAMENTO E PARTICIPACOES S.A", nome: "VCG - PROJETO RECUPERAÇÃO DE CORTADOS - NORTE", apelidos: ["VCG - PROJETO RECUPERAÇÃO DE CORTADOS - BONSUCESSO"], municipio: "BONSUCESSO", superintendencia: "S", bloco: "BLOCO 4" },
+  ];
+  // a medição é do ÁGUAS DO RIO / AEGEA, mas a ficha completa é a do Sisloc
+  e(acharFicha(bases, "ÁGUAS DO RIO / AEGEA", "VCG - CAV - PENHA", grupo)?.id, 2);
+  // a Rio+ não é do grupo
+  e(acharFicha(bases, "RIO + SANEAMENTO BL3 S.A", "VCG - CAV - PENHA", grupo)?.id, 5);
+  // duas completas: a do mesmo nome de cliente; o "BASE" e o acento não contam
+  e(acharFicha(bases, "ÁGUAS DO RIO / AEGEA", "BASE GRANDE DIAMETRO - RIO NORTE", grupo)?.id, 4);
+  // do BM, cujo cliente é o do Sisloc, a dele
+  e(acharFicha(bases, "AGUAS DO RIO 4 SPE S.A", "BASE GRANDE DIAMETRO - RIO NORTE", grupo)?.id, 3);
+  // pelo outro nome
+  e(acharFicha(bases, "ÁGUAS DO RIO / AEGEA", "VCG - PROJETO RECUPERAÇÃO DE CORTADOS - BONSUCESSO", grupo)?.id, 6);
+  e(acharFicha(bases, "ÁGUAS DO RIO / AEGEA", "NÃO EXISTE", grupo), null);
+});
+
+test("a semelhança dos nomes: as palavras em comum, sem BASE, BLOCO e acento", () => {
+  e(semelhancaDeNomes("VCG - PROJETO RECUPERAÇÃO DE CORTADOS - BONSUCESSO", "VCG - PROJETO RECUPERAÇÃO DE CORTADOS - NORTE"), 0.8);
+  e(semelhancaDeNomes("BASE GRANDE DIAMETRO - RIO NORTE", "GRANDE DIÂMETRO - RIO NORTE"), 1);
+  // o número do bloco conta: diferencia uma base da outra
+  e(semelhancaDeNomes("BASE GRANDE DIAMETRO - RIO NORTE", "GRANDE DIÂMETRO - RIO NORTE - BLOCO 4"), 0.8);
+  e(semelhancaDeNomes("VCG - CAV - PENHA", "GRANDE DIÂMETRO - CENTRO SUL"), 0);
 });

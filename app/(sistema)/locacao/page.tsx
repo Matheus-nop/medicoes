@@ -45,6 +45,7 @@ export default async function MedicoesDeLocacao() {
               ...new Set(carga.medicoes.map((m) => m.superintendencia?.trim().toUpperCase()).filter((x): x is string => !!x)),
             ].sort()}
             bases={carga.bases}
+            vinculos={carga.vinculos}
           />
         </Painel>
       ) : (

@@ -1,4 +1,5 @@
 import { emReais } from "@/lib/medicoes/dinheiro";
+import { chaveDoCliente } from "@/lib/medicoes/medicoes";
 import {
   cobravel,
   contaDosAjustes,
@@ -92,7 +93,10 @@ export function PapelDaLocacao({ carga, emitidoPor }: { carga: Extract<CargaDaMe
 
   // O resumo como a AEGEA contabiliza: município, superintendência, bloco.
   const resumo = new Map<string, { municipio: string; superintendencia: string; bloco: string; bases: number; posicoes: number; locacao: number; manutencao: number }>();
-  const chave = (b: BaseDaPlanilha | null) => [b?.municipio ?? "", b?.superintendencia ?? "", b?.bloco ?? ""].join("|");
+  // Pela chave, e não pela grafia: "SÃO CRISTOVÃO" e "SÃO CRISTÓVÃO", ou um
+  // espaço a mais, são a mesma linha — a locação e a manutenção casam.
+  const chave = (b: BaseDaPlanilha | null) =>
+    [b?.municipio ?? "", b?.superintendencia ?? "", b?.bloco ?? ""].map((t) => chaveDoCliente(t)).join("|");
   const linhaDo = (b: BaseDaPlanilha | null) => {
     const k = chave(b);
     const r = resumo.get(k) ?? {

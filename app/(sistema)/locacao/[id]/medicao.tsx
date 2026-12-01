@@ -29,10 +29,12 @@ import { quemLanca } from "@/lib/medicoes/papeis";
 import type { CargaDaMedicao, ItemGravado } from "../dados";
 import { excluirMedicao, fecharMedicao, reabrirMedicao, salvarCabecalho, tirarBoletim, type CabecalhoDaMedicao } from "../acoes";
 import { diaMes, mesPorExtenso } from "../formato";
+import type { BaseParaEscolher } from "../escolha-da-base";
 import { Importador } from "../importador";
 import { manutencaoDaMedicao } from "../manutencao";
 import { DescontosEAcrescimos } from "./ajustes";
 import { ManutencaoDaArea } from "./bms";
+import { FichaDoBoletim } from "./ficha-do-boletim";
 
 type Carga = Extract<CargaDaMedicao, { ok: true }>;
 
@@ -63,6 +65,7 @@ export function Medicao({
   const [erro, setErro] = useState<string | null>(null);
   const [ocupado, iniciar] = useTransition();
 
+  const idDa = (b: unknown) => (b as { id?: number } | null)?.id ?? null;
   const doBoletim = new Map<number, ItemGravado[]>();
   for (const i of itens) doBoletim.set(i.boletim_id, [...(doBoletim.get(i.boletim_id) ?? []), i]);
   const porBase = boletins.map((b) => {
@@ -214,7 +217,7 @@ export function Medicao({
           titulo="Importar os PDFs do Sisloc"
           descricao={`Só os boletins de ${m.superintendencia ?? "esta medição"} de ${mesPorExtenso(m.mes)}. Os de outra superintendência vão pela lista de medições.`}
         >
-          <Importador clientes={clientes} clienteInicial={m.cliente} medicaoId={m.id} bases={carga.bases} aoGravar="ficar" />
+          <Importador clientes={clientes} clienteInicial={m.cliente} medicaoId={m.id} bases={carga.bases} vinculos={carga.vinculos} aoGravar="ficar" />
         </Painel>
       )}
 
@@ -339,6 +342,19 @@ export function Medicao({
                 </span>
               }
             >
+              <FichaDoBoletim
+                medicaoId={m.id}
+                boletimId={x.b.id}
+                baseNome={x.b.base_nome}
+                cliente={m.cliente}
+                ficha={base ? (base as unknown as BaseParaEscolher & { cliente: string }) : null}
+                bases={carga.bases}
+                vinculos={carga.vinculos}
+                manutencao={carga.bms
+                  .filter((bm) => idDa(bm.base) !== null && idDa(bm.base) === idDa(base))
+                  .map((bm) => ({ documento: bm.documento, valor: bm.oms.reduce((t, o) => t + o.valor, 0) }))}
+                podeMexer={podeMexer}
+              />
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[52rem] text-left text-xs tabular-nums">
                   <thead className="border-b border-borda text-texto-3">

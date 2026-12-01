@@ -1,10 +1,14 @@
 "use client";
 
 import { CAMPO } from "@/components/ui";
-import { acharBaseEmQualquerCliente, basesParecidas } from "@/lib/medicoes/bases";
+import { chaveDaFicha, type Vinculo } from "@/lib/medicoes/arquivo";
+import { acharFicha, basesParecidas, fichaCompleta, semelhancaDeNomes } from "@/lib/medicoes/bases";
 import { sugestaoDaBase } from "@/lib/medicoes/locacao";
 
 /** O que o seletor precisa saber de cada base do cadastro. */
+/** O grupo de um nome de cliente pelos vínculos: os nomes ligados são um cliente só. */
+export const grupoPelosVinculos = (vinculos: Vinculo[]) => (c: string) => chaveDaFicha(c, vinculos);
+
 export interface BaseParaEscolher {
   id: number;
   cliente: string;
@@ -23,13 +27,31 @@ export type EscolhaDaBase =
   | { tipo: "nova"; projeto: string; municipio: string; superintendencia: string; bloco: string; coordenador: string };
 
 /**
- * A escolha com que o boletim chega: a base do cadastro com esse nome (ou
- * outro nome), mesmo de outro cliente quando só há uma; senão, uma nova com o
- * que o nome já diz.
+ * A escolha com que o boletim chega: a ficha com esse nome (ou outro nome) no
+ * grupo do cliente, a completa primeiro; senão, uma nova com o que o nome já
+ * diz (o projeto e o bloco).
  */
-export function escolhaInicial(bases: BaseParaEscolher[], cliente: string, nome: string): EscolhaDaBase {
-  const achada = acharBaseEmQualquerCliente(bases, cliente, nome);
+export function escolhaInicial(
+  bases: BaseParaEscolher[],
+  cliente: string,
+  nome: string,
+  vinculos: Vinculo[] = [],
+): EscolhaDaBase {
+  const grupoDe = grupoPelosVinculos(vinculos);
+  const achada = acharFicha(bases, cliente, nome, grupoDe);
   if (achada) return { tipo: "existente", id: achada.id };
+  // Sem a do nome, a parecida completa do mesmo grupo já vem escolhida
+  // ("CORTADOS - BONSUCESSO" na locação é a "CORTADOS - NORTE" da manutenção):
+  // a pessoa confirma, ou troca. Só quando o nome bate em boa parte.
+  const parecida = basesParecidas(bases, nome, cliente, 1, grupoDe)[0];
+  if (
+    parecida &&
+    fichaCompleta(parecida) &&
+    grupoDe(parecida.cliente) === grupoDe(cliente) &&
+    Math.max(...[parecida.nome, ...(parecida.apelidos ?? [])].map((n) => semelhancaDeNomes(nome, n))) >= 0.6
+  ) {
+    return { tipo: "existente", id: parecida.id };
+  }
   const s = sugestaoDaBase(nome);
   return {
     tipo: "nova",
@@ -58,20 +80,27 @@ export function SeletorDaBase({
   valor,
   aoMudar,
   desligado,
+  vinculos = [],
 }: {
   nome: string;
   cliente: string;
   bases: BaseParaEscolher[];
+  /** Os nomes de cliente ligados: as fichas do grupo vêm antes. */
+  vinculos?: Vinculo[];
   valor: EscolhaDaBase;
   aoMudar: (e: EscolhaDaBase) => void;
   desligado?: boolean;
 }) {
-  const parecidas = basesParecidas(bases, nome, cliente);
+  const grupoDe = grupoPelosVinculos(vinculos);
+  const parecidas = basesParecidas(bases, nome, cliente, 6, grupoDe);
   const ids = new Set(parecidas.map((b) => b.id));
-  const resto = bases.filter((b) => !ids.has(b.id)).sort((a, b) => a.nome.localeCompare(b.nome));
+  // As do grupo do cliente primeiro (as outras são de outro cliente, como a Rio+).
+  const resto = bases
+    .filter((b) => !ids.has(b.id))
+    .sort((a, b) => Number(grupoDe(b.cliente) === grupoDe(cliente)) - Number(grupoDe(a.cliente) === grupoDe(cliente)) || a.nome.localeCompare(b.nome));
   const rotulo = (b: BaseParaEscolher) => {
     const falta = faltaAegea(b);
-    return `${b.nome}${b.cliente.trim().toUpperCase() !== cliente.trim().toUpperCase() ? ` · ${b.cliente}` : ""}${falta.length ? " — sem os dados da AEGEA" : ""}`;
+    return `${b.nome}${grupoDe(b.cliente) !== grupoDe(cliente) ? ` · ${b.cliente}` : ""}${falta.length ? " — sem os dados da AEGEA" : " ✓"}`;
   };
   const escolhida = valor.tipo === "existente" ? bases.find((b) => b.id === valor.id) : undefined;
   const falta = escolhida ? faltaAegea(escolhida) : [];
