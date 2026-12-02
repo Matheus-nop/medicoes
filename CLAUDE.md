@@ -258,6 +258,13 @@ desfaz isso logo depois de criar.
   linha, BM — e o cabeçalho fica. O faturamento e a diretoria fecham;
   reabrir é só da diretoria. A trava é da RLS (policies restritivas com
   `locacao_aberta()`); a tela só esconde os botões.
+- **excluir o BM** (manutenção): o aberto por engano se exclui na tela do BM
+  ("Excluir BM aberto por engano"), com as OMs — que ficam livres para entrar
+  no BM certo —, os andamentos e a ligação com a medição de locação. Só o
+  aberto, e só quem o abriu ou a diretoria (a RLS da 0002); o que já foi ao
+  cliente se reabre antes. O BM numa medição de locação **fechada** não se
+  exclui (`apagarBoletim`). O relatório de manutenção da OM fica: ele é da
+  OM, não do BM.
 - **excluir a medição** (locação): a aberta por engano (superintendência ou
   mês errado) a **diretoria** exclui, com tudo dela — boletins do Sisloc,
   linhas, BMs incluídos e descontos e acréscimos. Os BMs de manutenção em si
@@ -442,8 +449,8 @@ desfaz isso logo depois de criar.
       manutenção da área para dentro da medição, pelo PDF deles, uma linha por
       BM. A `0025` separa a medição por superintendência e a fecha
       (**aplicada**); a `0026`, os descontos e acréscimos (**aplicada**); a
-      `0027`, a ficha escolhida para o BM (falta aplicar), com o acerto das
+      `0027`, a ficha escolhida para o BM (**aplicada**), com o acerto das
       fichas da AEGEA (`juntar-fichas-da-aegea.sql`). Depois: a
       tabela de preço por contrato e a locação alimentando o controle.
 - As provas de RLS de todas as migrações estão em
-  `supabase/scripts/provar-as-travas.sql` (trechos 1 a 27).
+  `supabase/scripts/provar-as-travas.sql` (trechos 1 a 28).

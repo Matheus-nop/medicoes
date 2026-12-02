@@ -718,3 +718,36 @@ update medicoes.locacao_manutencoes set base_id = null
 where medicao_id = (select id from medicoes.locacao_medicoes where cliente = 'PROVA 27');
 rollback;
 */
+
+
+-- ── 28. Excluir o BM aberto por engano (a regra da 0002, agora com OMs) ──
+-- Esperado, nesta ordem: o orçamento abre dois BMs com uma OM cada (INSERT 0 2
+-- nos dois); o B fica fechado; o faturamento, que não abriu, apaga o A:
+-- DELETE 0; quem abriu apaga o A (DELETE 1) e não apaga o B, fechado
+-- (DELETE 0); a OM do A fica livre (0) e só sobra o B (1).
+-- Precisa de alguém de orçamento e de faturamento.
+/*
+begin;
+-- orçamento abre dois BMs com OM
+select set_config('request.jwt.claims', json_build_object('sub', (select p.id::text from medicoes.perfis p where p.ativo and p.papel = 'orcamento' order by p.id limit 1))::text, true);
+set local role authenticated;
+insert into medicoes.boletins (cliente, base) values ('PROVA APAGA', 'BASE A'), ('PROVA APAGA', 'BASE B');
+insert into medicoes.boletim_oms (boletim_id, om) select id, case when base = 'BASE A' then '9990001' else '9990002' end from medicoes.boletins where cliente = 'PROVA APAGA';
+reset role;
+-- o B fica fechado (andamento direto, como dono da tabela)
+insert into medicoes.boletim_andamentos (boletim_id, situacao, quem) select id, 'fechado', (select p.id from medicoes.perfis p where p.papel='orcamento' limit 1) from medicoes.boletins where cliente = 'PROVA APAGA' and base = 'BASE B';
+-- faturamento (não abriu) tenta apagar o A
+select set_config('request.jwt.claims', json_build_object('sub', (select p.id::text from medicoes.perfis p where p.ativo and p.papel = 'faturamento' order by p.id limit 1))::text, true);
+set local role authenticated;
+delete from medicoes.boletins where cliente = 'PROVA APAGA' and base = 'BASE A';
+reset role;
+-- quem abriu apaga o A (aberto) e tenta o B (fechado)
+select set_config('request.jwt.claims', json_build_object('sub', (select p.id::text from medicoes.perfis p where p.ativo and p.papel = 'orcamento' order by p.id limit 1))::text, true);
+set local role authenticated;
+delete from medicoes.boletins where cliente = 'PROVA APAGA' and base = 'BASE A';
+delete from medicoes.boletins where cliente = 'PROVA APAGA' and base = 'BASE B';
+reset role;
+select (select count(*) from medicoes.boletim_oms where om = '9990001') as om_do_a_livre_se_0,
+       (select count(*) from medicoes.boletins where cliente = 'PROVA APAGA') as sobrou_so_o_fechado;
+rollback;
+*/
