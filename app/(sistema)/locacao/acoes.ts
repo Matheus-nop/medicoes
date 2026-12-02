@@ -2,7 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { acharBase, type Base } from "@/lib/medicoes/bases";
+import { chaveDaFicha, type Vinculo } from "@/lib/medicoes/arquivo";
+import { acharBase, acharFicha, type Base } from "@/lib/medicoes/bases";
 import {
   boletinsDoPdf,
   lerBoletimDeLocacao,
@@ -13,6 +14,7 @@ import {
 import { documentoDoBoletim } from "@/lib/medicoes/medicoes";
 import { linhasDoPdf } from "@/lib/medicoes/pdf";
 import { quemLanca } from "@/lib/medicoes/papeis";
+import type { EscolhaDaBase } from "./escolha-da-base";
 
 export interface Resultado {
   ok: boolean;
@@ -48,6 +50,66 @@ export async function lerPdf(dados: FormData): Promise<PdfLido> {
 }
 
 const mesDe = (d: string) => `${d.slice(0, 7)}-01`;
+
+type Supabase = Awaited<ReturnType<typeof createClient>>;
+
+/** O grupo de um nome de cliente: os nomes ligados pelo vínculo (0012) são um cliente só. */
+async function grupoDoCliente(supabase: Supabase): Promise<(cliente: string) => string> {
+  const { data, error } = await supabase.from("vinculos_de_cliente").select("nome, cliente");
+  const vinculos = (error ? [] : (data ?? [])) as Vinculo[];
+  return (c: string) => chaveDaFicha(c, vinculos);
+}
+
+/**
+ * A base que a pessoa escolheu para um nome do Sisloc. A existente guarda o
+ * nome nos outros nomes dela (quando ainda não o tem), para o próximo boletim
+ * chegar sozinho. A nova entra no cadastro com os dados da AEGEA digitados —
+ * e, se já existir uma com esse nome no cliente, vale a que existe.
+ */
+async function basePelaEscolha(
+  supabase: Supabase,
+  cadastro: Base[],
+  cliente: string,
+  nome: string,
+  escolha: EscolhaDaBase,
+  extra: Partial<Pick<Base, "local_obra" | "responsavel" | "email" | "telefone">>,
+  usuario: string,
+): Promise<Base | string> {
+  if (escolha.tipo === "existente") {
+    const base = cadastro.find((b) => b.id === escolha.id);
+    if (!base) return `A base escolhida para ${nome} não está mais no cadastro.`;
+    if (!acharBase([base], base.cliente, nome)) {
+      const apelidos = [...(base.apelidos ?? []), nome.trim()];
+      const { error } = await supabase.from("bases").update({ apelidos, atualizado_por: usuario }).eq("id", base.id);
+      if (!error) base.apelidos = apelidos;
+    }
+    return base;
+  }
+  const t = (v: string) => v.trim().replace(/\s+/g, " ").toUpperCase() || null;
+  const bloco = /\d+/.exec(escolha.bloco);
+  const { data: criada, error } = await supabase
+    .from("bases")
+    .insert({
+      cliente: cliente.trim(),
+      nome: nome.trim().replace(/\s+/g, " "),
+      ...extra,
+      projeto: t(escolha.projeto),
+      municipio: t(escolha.municipio),
+      superintendencia: t(escolha.superintendencia),
+      bloco: bloco ? `BLOCO ${Number(bloco[0])}` : t(escolha.bloco),
+      coordenador: escolha.coordenador.trim().replace(/\s+/g, " ") || null,
+      atualizado_por: usuario,
+    })
+    .select("*")
+    .single();
+  if (error) {
+    const ja = error.code === "23505" ? acharBase(cadastro, cliente, nome) : null;
+    if (ja) return ja;
+    return recado(error, `cadastrar a base ${nome}`);
+  }
+  cadastro.push(criada as Base);
+  return criada as Base;
+}
 const chave = (t: string | null | undefined) => (t ?? "").trim().toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ");
 
 /** Para onde vão os boletins: uma medição aberta, ou a do cliente e da superintendência no mês de cada um. */
@@ -67,7 +129,7 @@ type MedicaoDoDestino = { id: number; cliente: string; mes: string; superintende
  */
 export async function gravarBoletins(
   destino: DestinoDosBoletins,
-  lidos: { arquivo: string; boletim: BoletimDeLocacao }[],
+  lidos: { arquivo: string; boletim: BoletimDeLocacao; base?: EscolhaDaBase }[],
 ): Promise<Resultado & { medicoes?: number[] }> {
   if (lidos.length === 0) return { ok: false, erro: "Nenhum boletim para gravar." };
   if ("cliente" in destino) {
@@ -83,6 +145,7 @@ export async function gravarBoletins(
   const { data: bases, error: eb } = await supabase.from("bases").select("*");
   if (eb) return { ok: false, erro: recado(eb, "ler o cadastro de bases") };
   const cadastro = (bases ?? []) as Base[];
+  const grupoDe = await grupoDoCliente(supabase);
 
   const campos = "id, cliente, mes, superintendencia, fechada_em";
   let fixa: MedicaoDoDestino | null = null;
@@ -155,11 +218,17 @@ export async function gravarBoletins(
     return nova.id;
   };
 
-  for (const { arquivo, boletim: b } of lidos) {
+  for (const { arquivo, boletim: b, base: escolha } of lidos) {
     const medicaoId = await medicaoDoMes(mesDe(b.periodo_inicio));
     if (typeof medicaoId === "string") return { ok: false, erro: medicaoId };
 
-    let base = acharBase(cadastro, cliente, b.base);
+    const localObra = b.entrega.slice(b.base.length).replace(/^\s*-\s*/, "") || null;
+    let base: Base | null = null;
+    if (escolha) {
+      const r = await basePelaEscolha(supabase, cadastro, cliente, b.base, escolha, { local_obra: localObra }, auth.user.id);
+      if (typeof r === "string") return { ok: false, erro: r };
+      base = r;
+    } else base = acharFicha(cadastro, cliente, b.base, grupoDe);
     if (!base) {
       const s = sugestaoDaBase(b.base);
       const { data: criada, error } = await supabase
@@ -502,5 +571,112 @@ export async function tirarAjuste(medicaoId: number, ajusteId: number): Promise<
   if (error) return { ok: false, erro: recado(error, "tirar o ajuste") };
   if (!data?.length) return { ok: false, erro: "Não deu para tirar o ajuste: a medição está fechada, ou seu usuário não pode mexer nela." };
   revalidatePath(`/locacao/${medicaoId}`);
+  return { ok: true };
+}
+
+/**
+ * Exclui a medição aberta por engano (a superintendência errada, o mês
+ * errado), com tudo dela: os boletins do Sisloc, as linhas, os BMs incluídos
+ * e os descontos e acréscimos. Os BMs de manutenção em si não se apagam — sai
+ * só a ligação. Só a diretoria exclui (a RLS da 0023), e só a medição aberta:
+ * a fechada se reabre antes, para ninguém apagar o que já foi ao cliente
+ * num clique.
+ */
+export async function excluirMedicao(id: number): Promise<Resultado> {
+  const supabase = await createClient();
+  const { data: m, error: el } = await supabase.from("locacao_medicoes").select("id, fechada_em").eq("id", id).maybeSingle();
+  if (el) return { ok: false, erro: recado(el, "excluir a medição") };
+  if (!m) return { ok: false, erro: "Medição não encontrada." };
+  if (m.fechada_em) return { ok: false, erro: "A medição está fechada: reabra antes de excluir." };
+  const { data, error } = await supabase.from("locacao_medicoes").delete().eq("id", id).select("id");
+  if (error) return { ok: false, erro: recado(error, "excluir a medição") };
+  if (!data?.length) return { ok: false, erro: "Só a diretoria exclui medição." };
+  revalidatePath("/locacao");
+  return { ok: true };
+}
+
+/**
+ * A base de um BM de manutenção que não achou a sua no cadastro: associa o
+ * nome dele a uma base que já existe (entra nos outros nomes dela), ou
+ * cadastra a base com o cliente, o nome, o contato e o local do próprio BM e
+ * os dados da AEGEA digitados. O BM não muda — nem pode, se estiver fechado:
+ * quem muda é o cadastro, e a medição acha a base na hora de abrir.
+ */
+export async function acertarBaseDoBm(medicaoId: number, boletimId: number, escolha: EscolhaDaBase): Promise<Resultado> {
+  const supabase = await createClient();
+  const { data: auth } = await supabase.auth.getUser();
+  if (!auth.user) return { ok: false, erro: "Sessão expirada. Entre de novo." };
+  const { data: bm, error: eb } = await supabase
+    .from("boletins")
+    .select("cliente, base, contato, email, telefone, local_obra")
+    .eq("id", boletimId)
+    .maybeSingle();
+  if (eb) return { ok: false, erro: recado(eb, "ler o BM") };
+  if (!bm?.base?.trim()) return { ok: false, erro: "O BM não diz a base: abra o BM e escreva a base nele." };
+  const { data: bases, error: ec } = await supabase.from("bases").select("*");
+  if (ec) return { ok: false, erro: recado(ec, "ler o cadastro de bases") };
+  const r = await basePelaEscolha(
+    supabase,
+    (bases ?? []) as Base[],
+    bm.cliente,
+    bm.base,
+    escolha,
+    { responsavel: bm.contato, email: bm.email, telefone: bm.telefone, local_obra: bm.local_obra },
+    auth.user.id,
+  );
+  if (typeof r === "string") return { ok: false, erro: r };
+  // A escolha fica no BM desta medição (0027): manda sobre o que o nome acha.
+  const { data: mudou, error: eu } = await supabase
+    .from("locacao_manutencoes")
+    .update({ base_id: r.id })
+    .eq("medicao_id", medicaoId)
+    .eq("boletim_id", boletimId)
+    .select("id");
+  if (eu) {
+    if (/base_id/.test(eu.message)) return { ok: false, erro: "Falta aplicar a migração 0027_ficha_do_bm_na_locacao.sql no Supabase." };
+    return { ok: false, erro: recado(eu, "trocar a ficha do BM") };
+  }
+  if (!mudou?.length) return { ok: false, erro: "Não deu para trocar a ficha do BM: a medição está fechada, ou seu usuário não pode mexer nela." };
+  revalidatePath(`/locacao/${medicaoId}`);
+  revalidatePath("/bases");
+  return { ok: true };
+}
+
+/**
+ * Troca a ficha de um boletim do Sisloc já importado — o que ligou na base
+ * errada, ou numa ficha vazia. Associar a uma existente guarda o nome do
+ * Sisloc nos outros nomes dela (da próxima importação vem sozinho); cadastrar
+ * nova já leva os dados da AEGEA. Só em medição aberta.
+ */
+export async function trocarFichaDoBoletim(medicaoId: number, boletimId: number, escolha: EscolhaDaBase): Promise<Resultado> {
+  const supabase = await createClient();
+  const { data: auth } = await supabase.auth.getUser();
+  if (!auth.user) return { ok: false, erro: "Sessão expirada. Entre de novo." };
+  const { data: bol, error: eb } = await supabase
+    .from("locacao_boletins")
+    .select("base_nome, entrega, medicao_id")
+    .eq("id", boletimId)
+    .maybeSingle();
+  if (eb) return { ok: false, erro: recado(eb, "ler o boletim") };
+  if (!bol) return { ok: false, erro: "Boletim não encontrado." };
+  const { data: med } = await supabase.from("locacao_medicoes").select("cliente").eq("id", bol.medicao_id).maybeSingle();
+  const { data: bases, error: ec } = await supabase.from("bases").select("*");
+  if (ec) return { ok: false, erro: recado(ec, "ler o cadastro de bases") };
+  const localObra = bol.entrega.slice(bol.base_nome.length).replace(/^\s*-\s*/, "") || null;
+  const r = await basePelaEscolha(
+    supabase,
+    (bases ?? []) as Base[],
+    med?.cliente ?? "",
+    bol.base_nome,
+    escolha,
+    { local_obra: localObra },
+    auth.user.id,
+  );
+  if (typeof r === "string") return { ok: false, erro: r };
+  const { data: mudou, error: eu } = await supabase.from("locacao_boletins").update({ base_id: r.id }).eq("id", boletimId).select("id");
+  if (eu) return { ok: false, erro: recado(eu, "trocar a ficha do boletim") };
+  if (!mudou?.length) return { ok: false, erro: "Não deu para trocar a ficha: a medição está fechada, ou seu usuário não pode mexer nela." };
+  revalidatePath(`/locacao/${medicaoId}`);
+  revalidatePath("/bases");
   return { ok: true };
 }

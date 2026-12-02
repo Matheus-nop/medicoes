@@ -683,3 +683,38 @@ insert into medicoes.locacao_ajustes (medicao_id, tipo, descricao, forma, valor)
 select id, 'desconto', 'do orçamento', 'valor', 10 from medicoes.locacao_medicoes where cliente = 'PROVA 26';
 rollback;
 */
+
+
+-- ── 27. A ficha do BM na medição de locação (0027) ──
+-- Esperado, nesta ordem: o faturamento inclui o BM (INSERT 0 1) e troca a
+-- ficha dele (UPDATE 1); trocar o arquivo, ERROR 42501 (permission denied:
+-- só a ficha se altera); com a medição fechada, trocar a ficha, UPDATE 0; e o
+-- orçamento não troca: UPDATE 0. Precisa de um boletim e de uma base
+-- quaisquer, e de alguém de faturamento e de orçamento.
+/*
+begin;
+select set_config('request.jwt.claims', json_build_object('sub',
+  (select p.id::text from medicoes.perfis p
+    where p.ativo and p.papel = 'faturamento' order by p.id limit 1))::text, true);
+set local role authenticated;
+insert into medicoes.locacao_medicoes (cliente, mes, superintendencia) values ('PROVA 27', '2099-01-01', 'VCG');
+insert into medicoes.locacao_manutencoes (medicao_id, boletim_id)
+select (select id from medicoes.locacao_medicoes where cliente = 'PROVA 27'), (select min(id) from medicoes.boletins);
+update medicoes.locacao_manutencoes set base_id = (select min(id) from medicoes.bases)
+where medicao_id = (select id from medicoes.locacao_medicoes where cliente = 'PROVA 27');
+savepoint a;
+update medicoes.locacao_manutencoes set arquivo = 'mexido'
+where medicao_id = (select id from medicoes.locacao_medicoes where cliente = 'PROVA 27');
+rollback to a;
+update medicoes.locacao_medicoes set fechada_em = now(), fechada_por = auth.uid() where cliente = 'PROVA 27';
+update medicoes.locacao_manutencoes set base_id = null
+where medicao_id = (select id from medicoes.locacao_medicoes where cliente = 'PROVA 27');
+reset role;
+select set_config('request.jwt.claims', json_build_object('sub',
+  (select p.id::text from medicoes.perfis p
+    where p.ativo and p.papel = 'orcamento' order by p.id limit 1))::text, true);
+set local role authenticated;
+update medicoes.locacao_manutencoes set base_id = null
+where medicao_id = (select id from medicoes.locacao_medicoes where cliente = 'PROVA 27');
+rollback;
+*/

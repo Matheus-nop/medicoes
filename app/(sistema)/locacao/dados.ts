@@ -1,6 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { chaveDaFicha, ordemDaReferencia, type Vinculo } from "@/lib/medicoes/arquivo";
-import { acharBase, chaveDaBase, type Base } from "@/lib/medicoes/bases";
+import { acharFicha, fichaCompleta, type Base } from "@/lib/medicoes/bases";
 import { CLIENTE_PADRAO } from "@/lib/medicoes/controle";
 import {
   separarPatrimonio,
@@ -68,16 +68,22 @@ export type CargaDaLista =
       ok: true;
       medicoes: (MedicaoDeLocacao & { boletins: number; total: number })[];
       clientes: string[];
+      /** O cadastro, para o seletor de base da importação. */
+      bases: Base[];
+      /** Os nomes de cliente ligados (0012): o grupo em que a ficha se procura. */
+      vinculos: Vinculo[];
     }
   | { ok: false; erro: string; faltaMigracao: boolean };
 
 /** As medições de locação, da mais nova para a mais antiga, e os clientes que a casa já usa. */
 export async function carregarMedicoes(): Promise<CargaDaLista> {
   const supabase = await createClient();
-  const [medicoes, boletins, regioes] = await Promise.all([
+  const [medicoes, boletins, regioes, bases, vinc] = await Promise.all([
     supabase.from("locacao_medicoes").select("*").order("mes", { ascending: false }),
     supabase.from("locacao_boletins").select("medicao_id, total_sisloc"),
     supabase.from("controle_regioes").select("cliente"),
+    supabase.from("bases").select("*").order("nome"),
+    supabase.from("vinculos_de_cliente").select("nome, cliente"),
   ]);
   const erro = medicoes.error ?? boletins.error;
   if (erro) return { ok: false, erro: erro.message, faltaMigracao: erro.code === "42P01" };
@@ -95,6 +101,8 @@ export async function carregarMedicoes(): Promise<CargaDaLista> {
     ok: true,
     medicoes: ((medicoes.data ?? []) as MedicaoDeLocacao[]).map((m) => ({ ...m, ...(por.get(m.id) ?? { boletins: 0, total: 0 }) })),
     clientes,
+    bases: (bases.data ?? []) as Base[],
+    vinculos: (vinc.error ? [] : (vinc.data ?? [])) as Vinculo[],
   };
 }
 
@@ -113,7 +121,15 @@ export type CargaDaMedicao =
        * há algum, a manutenção da planilha são eles, um por linha com o total; sem nenhum,
        * a soma automática dos boletins do mês (`manutencao`).
        */
-      bms: (BmNaMedicao & { boletim_id: number; situacao: string; valor: number; arquivo: string | null })[];
+      bms: (BmNaMedicao & {
+        boletim_id: number;
+        cliente: string;
+        situacao: string;
+        valor: number;
+        arquivo: string | null;
+        /** A ficha que o time escolheu para o BM nesta medição (0027); vazio, a que o nome acha. */
+        fichaEscolhida: number | null;
+      })[];
       bases: Base[];
       /**
        * O mês do cliente está dividido em mais de uma medição (uma por
@@ -123,6 +139,8 @@ export type CargaDaMedicao =
       separada: boolean;
       /** Quem fechou a medição, quando está fechada. */
       fechadaPorNome: string | null;
+      /** Os nomes de cliente ligados (0012): o grupo em que a ficha se procura. */
+      vinculos: Vinculo[];
       /** Os descontos e acréscimos (0026), na ordem em que entraram. Sem a 0026, nenhum. */
       ajustes: (AjusteDaMedicao & { id: number })[];
     }
@@ -153,30 +171,22 @@ export async function carregarMedicao(id: number): Promise<CargaDaMedicao> {
   const chaveDoMeu = chaveDaFicha(m.cliente, vinculos);
   if (boletins.error) return { ok: false, erro: boletins.error.message };
   const cadastro = (bases.data ?? []) as Base[];
-  // A base do cadastro com os dados da AEGEA. O nome acha a base pelo cliente
-  // do boletim; mas a mesma base pode estar no cadastro duas vezes ("BASE
-  // GRANDE DIÂMETRO BOTAFOGO - CAV" aberta pela colagem e a outra) ou com o
-  // nome do cliente do controle, e o índice prefere a que tem regional — não a
-  // que alguém completou. Quando a achada não tem projeto, município,
-  // superintendência nem bloco, vale a de mesmo nome do mesmo cliente (pelo
-  // vínculo) que tem.
-  const temAegea = (b: Base | null) => {
-    const x = b as (Base & BaseDaPlanilha) | null;
-    return !!(x && (x.projeto || x.municipio || x.superintendencia || x.bloco));
-  };
-  const soNome = (n: string) => chaveDaBase("", n).split("|")[1];
-  const daBase = (nome: string, cliente = m.cliente) => {
-    const achada = acharBase(cadastro, cliente, nome);
-    if (!nome.trim() || temAegea(achada)) return achada as (Base & BaseDaPlanilha) | null;
-    const k = soNome(nome);
-    const fichas = new Set([chaveDaFicha(cliente, vinculos), chaveDoMeu]);
-    const outra = cadastro.find(
-      (b) =>
-        temAegea(b) &&
-        fichas.has(chaveDaFicha(b.cliente, vinculos)) &&
-        [b.nome, ...((b as { apelidos?: string[] | null }).apelidos ?? [])].some((n) => soNome(n) === k),
-    );
-    return (outra ?? achada) as (Base & BaseDaPlanilha) | null;
+  // A ficha de uma base no cadastro: pelo nome (ou outro nome) dentro do
+  // GRUPO do cliente — os nomes de cliente ligados pelo vínculo, porque a
+  // AEGEA aparece no Sisloc com cinco nomes e a mesma base tem ficha em mais
+  // de um —, ficando com a completa (`acharFicha`).
+  const grupoDe = (c: string) => chaveDaFicha(c, vinculos);
+  const daBase = (nome: string, cliente = m.cliente) =>
+    acharFicha(cadastro, cliente, nome, grupoDe) as (Base & BaseDaPlanilha) | null;
+  const porId = (id: number | null | undefined) =>
+    id ? ((cadastro.find((x) => x.id === id) as (Base & BaseDaPlanilha) | undefined) ?? null) : null;
+  // A ficha que alguém escolheu manda — a não ser que esteja incompleta e a
+  // do nome esteja completa (a duplicada que a importação criou vazia).
+  const fichaEscolhida = (id: number | null | undefined, nome: string, cliente = m.cliente) => {
+    const escolhida = porId(id);
+    if (escolhida && fichaCompleta(escolhida)) return escolhida;
+    const pelaNome = daBase(nome, cliente);
+    return pelaNome && fichaCompleta(pelaNome) ? pelaNome : (escolhida ?? pelaNome);
   };
 
   const lista = (boletins.data ?? []) as BoletimImportado[];
@@ -250,10 +260,12 @@ export async function carregarMedicao(id: number): Promise<CargaDaMedicao> {
 
   // Os BMs incluídos, com as OMs deles. Sem a 0024, nenhum.
   let bms: Extract<CargaDaMedicao, { ok: true }>["bms"] = [];
-  const { data: incluidos, error: ei } = await supabase
-    .from("locacao_manutencoes")
-    .select("boletim_id, arquivo")
-    .eq("medicao_id", id);
+  // A ficha escolhida para o BM (0027); sem a 0027, só o que o nome acha.
+  let lidosDosBms = await supabase.from("locacao_manutencoes").select("boletim_id, arquivo, base_id").eq("medicao_id", id);
+  if (lidosDosBms.error) {
+    lidosDosBms = (await supabase.from("locacao_manutencoes").select("boletim_id, arquivo").eq("medicao_id", id)) as typeof lidosDosBms;
+  }
+  const { data: incluidos, error: ei } = lidosDosBms;
   if (!ei && incluidos?.length) {
     const ids = (incluidos as { boletim_id: number }[]).map((x) => x.boletim_id);
     const [info, oms] = await Promise.all([
@@ -265,12 +277,15 @@ export async function carregarMedicao(id: number): Promise<CargaDaMedicao> {
         .order("om"),
     ]);
     const arquivo = new Map((incluidos as { boletim_id: number; arquivo: string | null }[]).map((x) => [x.boletim_id, x.arquivo]));
+    const escolha = new Map((incluidos as { boletim_id: number; base_id?: number | null }[]).map((x) => [x.boletim_id, x.base_id ?? null]));
     bms = ((info.data ?? []) as { id: number; numero: string; referencia: string | null; documento: string | null; base: string | null; cliente: string; situacao: string; valor: unknown }[])
       .map((b) => ({
         boletim_id: b.id,
+        cliente: b.cliente,
         documento: documentoDoBoletim(b),
         base_nome: b.base ?? "Sem base",
-        base: daBase(b.base ?? "", b.cliente),
+        base: fichaEscolhida(escolha.get(b.id), b.base ?? "", b.cliente),
+        fichaEscolhida: escolha.get(b.id) ?? null,
         situacao: b.situacao,
         valor: Number(b.valor ?? 0),
         arquivo: arquivo.get(b.id) ?? null,
@@ -289,7 +304,7 @@ export async function carregarMedicao(id: number): Promise<CargaDaMedicao> {
       ...b,
       total_sisloc: n(b.total_sisloc),
       importado_por_nome: nome.get((b as unknown as { importado_por: string }).importado_por) ?? "—",
-      base: (b.base_id ? (cadastro.find((x) => x.id === b.base_id) as (Base & BaseDaPlanilha) | undefined) : null) ?? daBase(b.base_nome),
+      base: fichaEscolhida(b.base_id, b.base_nome),
     })),
     itens,
     faltando,
@@ -297,6 +312,7 @@ export async function carregarMedicao(id: number): Promise<CargaDaMedicao> {
     bases: cadastro,
     separada,
     fechadaPorNome: m.fechada_por ? (nome.get(m.fechada_por) ?? "—") : null,
+    vinculos,
     ajustes,
   };
 }

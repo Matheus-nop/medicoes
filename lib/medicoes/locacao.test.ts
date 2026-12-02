@@ -138,12 +138,19 @@ test("o nome da base é o Entrega até o endereço", () => {
   e(nomeDaBase("SETORIZADA LESTE - AV. PRESIDENTE KENNEDY, 10 - SÃO GONÇALO"), "SETORIZADA LESTE");
 });
 
-test("o nome com traços já diz projeto, município, superintendência e bloco", () => {
+test("o nome diz o projeto e o bloco; município e superintendência não se inventam", () => {
   deepStrictEqual(sugestaoDaBase("VCG - RIO DE JANEIRO - COMUNIDADES - BLOCO 4"), {
     projeto: "VCG",
-    municipio: "RIO DE JANEIRO",
-    superintendencia: "COMUNIDADES",
+    municipio: null,
+    superintendencia: null,
     bloco: "BLOCO 4",
+  });
+  // o caso que dava município "SETORIZADA"
+  deepStrictEqual(sugestaoDaBase("VCG - SETORIZADA - SÃO GONÇALO - LESTE - BLOCO 1"), {
+    projeto: "VCG",
+    municipio: null,
+    superintendencia: null,
+    bloco: "BLOCO 1",
   });
   deepStrictEqual(sugestaoDaBase("VCG RIO BONITO LAGOS BLOCO 1"), {
     projeto: "VCG",
@@ -151,6 +158,8 @@ test("o nome com traços já diz projeto, município, superintendência e bloco"
     superintendencia: null,
     bloco: "BLOCO 1",
   });
+  // o BASE da frente não é projeto
+  e(sugestaoDaBase("BASE GRANDE DIAMETRO BOTAFOGO - CAV").projeto, "GRANDE");
 });
 
 test("patrimônio: entre parênteses no fim, e só se tiver número", () => {

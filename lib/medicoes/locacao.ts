@@ -83,11 +83,11 @@ export function nomeDaBase(entrega: string): string {
 }
 
 /**
- * O que o nome da base já diz sobre ela, quando vem separado por traços:
- * "VCG - RIO DE JANEIRO - COMUNIDADES - BLOCO 4" é o projeto VCG, o município
- * Rio de Janeiro, a superintendência Comunidades e o Bloco 4. Sem os traços,
- * diz só o projeto (a primeira palavra) e o bloco — o resto se completa no
- * cadastro.
+ * O que o nome da base já diz sobre ela: o projeto (a primeira parte, sem o
+ * "BASE" da frente) e o bloco. Município e superintendência NÃO se tiram do
+ * nome: os nomes do Sisloc não têm ordem fixa — "VCG - SETORIZADA - SÃO
+ * GONÇALO - LESTE - BLOCO 1" dava município "SETORIZADA" —, e um dado
+ * inventado parece certo e passa. O resto se completa no cadastro.
  */
 export function sugestaoDaBase(nome: string): {
   projeto: string | null;
@@ -95,13 +95,10 @@ export function sugestaoDaBase(nome: string): {
   superintendencia: string | null;
   bloco: string | null;
 } {
-  const partes = nome.split(/\s+-\s+/).map((p) => p.trim()).filter(Boolean);
   const bloco = /\bBLOCO\s*(\d+)\b/i.exec(nome);
-  const blocoNome = bloco ? `BLOCO ${bloco[1]}` : null;
-  if (partes.length >= 4) {
-    return { projeto: partes[0], municipio: partes[1], superintendencia: partes[2], bloco: blocoNome };
-  }
-  return { projeto: nome.split(/\s+/)[0] || null, municipio: null, superintendencia: null, bloco: blocoNome };
+  const semBase = nome.replace(/^\s*BASE\s+/i, "").trim();
+  const projeto = (semBase.split(/\s+-\s+/)[0] || "").trim().split(/\s+/)[0] || null;
+  return { projeto, municipio: null, superintendencia: null, bloco: bloco ? `BLOCO ${bloco[1]}` : null };
 }
 
 /**

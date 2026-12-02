@@ -11,6 +11,8 @@ import {
   totalLido,
 } from "@/lib/medicoes/locacao";
 import { gravarBoletins, lerPdf, type PdfLido } from "./acoes";
+import type { Vinculo } from "@/lib/medicoes/arquivo";
+import { escolhaInicial, SeletorDaBase, type BaseParaEscolher, type EscolhaDaBase } from "./escolha-da-base";
 import { mesPorExtenso } from "./formato";
 
 /**
@@ -26,6 +28,8 @@ export function Importador({
   clienteInicial,
   superintendencias = [],
   medicaoId,
+  bases = [],
+  vinculos = [],
   aoGravar,
 }: {
   clientes: string[];
@@ -34,6 +38,10 @@ export function Importador({
   superintendencias?: string[];
   /** Dentro de uma medição: grava nela, sem perguntar cliente nem superintendência. */
   medicaoId?: number;
+  /** O cadastro, para escolher a base de cada boletim. */
+  bases?: BaseParaEscolher[];
+  /** Os nomes de cliente ligados: a ficha se procura no grupo do cliente. */
+  vinculos?: Vinculo[];
   /** Para onde ir depois: a medição gravada, por padrão. */
   aoGravar?: "ficar";
 }) {
@@ -41,6 +49,8 @@ export function Importador({
   const entrada = useRef<HTMLInputElement>(null);
   const [cliente, setCliente] = useState(clienteInicial);
   const [superintendencia, setSuperintendencia] = useState("");
+  // A base de cada boletim lido, pelo nome do arquivo.
+  const [escolhas, setEscolhas] = useState<Record<string, EscolhaDaBase>>({});
   const [lidos, setLidos] = useState<PdfLido[]>([]);
   const [lendo, setLendo] = useState(0);
   const [arrastando, setArrastando] = useState(false);
@@ -56,6 +66,10 @@ export function Importador({
       const dados = new FormData();
       dados.set("pdf", f);
       const r = await lerPdf(dados);
+      if (r.ok) {
+        const inicial = escolhaInicial(bases, cliente, r.boletim.base, vinculos);
+        setEscolhas((x) => ({ ...x, [r.arquivo]: x[r.arquivo] ?? inicial }));
+      }
       // O mesmo boletim arrastado de novo troca o de antes na lista.
       setLidos((x) => [
         ...x.filter((y) => !(y.ok && r.ok && y.boletim.cod_docto && y.boletim.cod_docto === r.boletim.cod_docto) && y.arquivo !== r.arquivo),
@@ -187,6 +201,18 @@ export function Importador({
                     <dd>{b.total_sisloc === null ? "—" : emReais(b.total_sisloc)}</dd>
                   </div>
                 </dl>
+                <div className="mt-2 border-t border-borda pt-2">
+                  <p className="mb-1 text-xs font-medium text-texto-2">Base no cadastro</p>
+                  <SeletorDaBase
+                    nome={b.base}
+                    cliente={cliente}
+                    bases={bases}
+                    vinculos={vinculos}
+                    valor={escolhas[l.arquivo] ?? escolhaInicial(bases, cliente, b.base, vinculos)}
+                    aoMudar={(e) => setEscolhas((x) => ({ ...x, [l.arquivo]: e }))}
+                    desligado={gravando}
+                  />
+                </div>
                 <button
                   type="button"
                   onClick={() => setLidos((x) => x.filter((y) => y !== l))}
@@ -210,10 +236,15 @@ export function Importador({
                 setErro(null);
                 const r = await gravarBoletins(
                   medicaoId ? { medicaoId } : { cliente, superintendencia },
-                  bons.map((b) => ({ arquivo: b.arquivo, boletim: b.boletim })),
+                  bons.map((b) => ({
+                    arquivo: b.arquivo,
+                    boletim: b.boletim,
+                    base: escolhas[b.arquivo] ?? escolhaInicial(bases, cliente, b.boletim.base, vinculos),
+                  })),
                 );
                 if (!r.ok) return setErro(r.erro ?? "Não deu certo.");
                 setLidos([]);
+                setEscolhas({});
                 if (aoGravar !== "ficar" && r.medicoes?.length === 1) router.push(`/locacao/${r.medicoes[0]}`);
                 else router.refresh();
               })

@@ -173,3 +173,114 @@ export function dadosDoBoletimNovo(
     modelo: base?.modelo ?? anterior?.modelo ?? modeloDoCliente(cliente),
   };
 }
+
+// As palavras que não dizem qual é a base: "BASE GRANDE DIÂMETRO - RIO NORTE"
+// e "GRANDE DIAMETRO RIO NORTE" são a mesma.
+const PALAVRAS_VAZIAS = new Set(["BASE", "BLOCO", "DE", "DO", "DA", "DOS", "DAS", "E"]);
+const palavrasDaBase = (nome: string) =>
+  new Set(
+    chaveDoDestino("", nome)
+      .slice(1)
+      .split(" ")
+      .filter((p) => p && !PALAVRAS_VAZIAS.has(p)),
+  );
+
+/** Quanto dois nomes de base se parecem: a parte das palavras em comum (0 a 1), sem BASE, BLOCO e acento. */
+export function semelhancaDeNomes(a: string, b: string): number {
+  const x = palavrasDaBase(a);
+  const y = palavrasDaBase(b);
+  if (x.size === 0 || y.size === 0) return 0;
+  return [...x].filter((p) => y.has(p)).length / Math.max(x.size, y.size);
+}
+
+/**
+ * As bases do cadastro mais parecidas com um nome que não bateu — para a
+ * pessoa escolher em vez de abrir uma base nova. A nota é a parte das
+ * palavras em comum (pelo nome e pelos outros nomes), e a base do mesmo
+ * cliente vem antes no empate. Só entra quem tem ao menos uma palavra em
+ * comum; as `max` primeiras.
+ */
+export function basesParecidas<T extends Pick<Base, "cliente" | "nome"> & { apelidos?: string[] | null }>(
+  bases: T[],
+  nome: string,
+  cliente = "",
+  max = 6,
+  /** O grupo do cliente (o vínculo): as do mesmo grupo vêm antes no empate. */
+  grupoDe: (cliente: string) => string = (c) => chaveDoDestino(c, ""),
+): T[] {
+  const alvo = palavrasDaBase(nome);
+  if (alvo.size === 0) return [];
+  const doCliente = grupoDe(cliente);
+  const nota = (b: T) =>
+    Math.max(
+      ...[b.nome, ...(b.apelidos ?? [])].map((n) => {
+        const p = palavrasDaBase(n);
+        const comum = [...p].filter((x) => alvo.has(x)).length;
+        return comum / Math.max(alvo.size, p.size);
+      }),
+    );
+  return bases
+    .map((b) => ({ b, n: nota(b), mesmo: cliente && grupoDe(b.cliente) === doCliente ? 1 : 0 }))
+    .filter((x) => x.n > 0)
+    .sort((a, b) => b.n - a.n || b.mesmo - a.mesmo || a.b.nome.localeCompare(b.b.nome))
+    .slice(0, max)
+    .map((x) => x.b);
+}
+
+/**
+ * A base pelo nome, em qualquer cliente: a do cliente dado manda; senão, a
+ * única do cadastro com esse nome (ou outro nome). O cadastro guarda a base
+ * com o nome do cliente do Sisloc ("AEGEA SANEAMENTO…"), e a medição de
+ * locação é do cliente do controle ("ÁGUAS DO RIO / AEGEA"). Com duas de
+ * clientes diferentes, não chuta.
+ */
+export function acharBaseEmQualquerCliente<T extends Pick<Base, "cliente" | "nome"> & { apelidos?: string[] | null }>(
+  bases: T[],
+  cliente: string,
+  nome: string | null | undefined,
+): T | null {
+  if (!nome?.trim()) return null;
+  const doCliente = acharBase(bases, cliente, nome);
+  if (doCliente) return doCliente;
+  const k = chaveDaBase("", nome);
+  const todas = bases.filter((b) => [b.nome, ...(b.apelidos ?? [])].some((n) => chaveDaBase("", n) === k));
+  return todas.length === 1 ? todas[0] : null;
+}
+
+/** A ficha tem o que a planilha da AEGEA pede de cada linha: município, superintendência e bloco. */
+export function fichaCompleta(b: { municipio?: string | null; superintendencia?: string | null; bloco?: string | null } | null | undefined): boolean {
+  return !!(b?.municipio?.trim() && b?.superintendencia?.trim() && b?.bloco?.trim());
+}
+
+/**
+ * A ficha de uma base dentro do GRUPO do cliente — os nomes de cliente ligados
+ * pelo vínculo (0012): "AEGEA SANEAMENTO…", "AGUAS DO RIO 1 SPE…" e "ÁGUAS DO
+ * RIO / AEGEA" são o mesmo cliente, e a mesma base pode ter ficha em mais de
+ * um deles. Acha pelo nome ou pelos outros nomes, sem o "BASE" da frente, e,
+ * entre várias, fica com a COMPLETA; depois a do mesmo nome de cliente, a com
+ * coordenador e a mais antiga. Fora do grupo, só a única do cadastro com o
+ * nome (`acharBaseEmQualquerCliente`).
+ */
+export function acharFicha<
+  T extends Pick<Base, "id" | "cliente" | "nome"> & {
+    apelidos?: string[] | null;
+    municipio?: string | null;
+    superintendencia?: string | null;
+    bloco?: string | null;
+    coordenador?: string | null;
+  },
+>(bases: T[], cliente: string, nome: string | null | undefined, grupoDe: (cliente: string) => string): T | null {
+  if (!nome?.trim()) return null;
+  const k = chaveDaBase("", nome);
+  const g = grupoDe(cliente);
+  const doCliente = chaveDoDestino(cliente, "");
+  const candidatas = bases.filter(
+    (b) => grupoDe(b.cliente) === g && [b.nome, ...(b.apelidos ?? [])].some((n) => chaveDaBase("", n) === k),
+  );
+  if (candidatas.length === 0) return acharBaseEmQualquerCliente(bases, cliente, nome);
+  const nota = (b: T) => [fichaCompleta(b) ? 1 : 0, chaveDoDestino(b.cliente, "") === doCliente ? 1 : 0, b.coordenador ? 1 : 0];
+  return candidatas.sort((a, b) => {
+    const [x, y] = [nota(a), nota(b)];
+    return y[0] - x[0] || y[1] - x[1] || y[2] - x[2] || a.id - b.id;
+  })[0];
+}
