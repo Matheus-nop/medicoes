@@ -714,8 +714,28 @@ export async function desfazerFaturamento(boletimId: number, itemId: number): Pr
   return { ok: true };
 }
 
+/**
+ * Apaga o BM aberto por engano, com as OMs dele — que ficam livres para entrar
+ * no BM certo —, os andamentos e a ligação com a medição de locação. Só o
+ * aberto, e só quem o abriu ou a diretoria (a RLS da 0002); o que já foi ao
+ * cliente se reabre, não se apaga. O BM incluído numa medição de locação
+ * FECHADA não se apaga: mudaria a medição que já saiu.
+ */
 export async function apagarBoletim(boletimId: number): Promise<Resultado> {
   const supabase = await createClient();
+  const { data: emLocacao } = await supabase
+    .from("locacao_manutencoes")
+    .select("medicao_id, locacao_medicoes(fechada_em, mes, superintendencia)")
+    .eq("boletim_id", boletimId);
+  const fechada = ((emLocacao ?? []) as unknown as { locacao_medicoes: { fechada_em: string | null; mes: string; superintendencia: string | null } | null }[])
+    .map((x) => x.locacao_medicoes)
+    .find((m) => m?.fechada_em);
+  if (fechada) {
+    return {
+      ok: false,
+      erro: `Este BM está na medição de locação ${fechada.superintendencia ?? ""} de ${fechada.mes.slice(5, 7)}/${fechada.mes.slice(0, 4)}, que está fechada. Tire o BM de lá (a diretoria reabre a medição) antes de apagar.`,
+    };
+  }
   const { data, error } = await supabase
     .from("boletins")
     .delete()
@@ -725,7 +745,7 @@ export async function apagarBoletim(boletimId: number): Promise<Resultado> {
   if (!data?.length) {
     return {
       ok: false,
-      erro: "Só se apaga boletim aberto, e só quem o abriu ou a diretoria.",
+      erro: "Só se apaga BM aberto, e só quem o abriu ou a diretoria. O que já foi ao cliente se reabre antes.",
     };
   }
   refazer();

@@ -51,6 +51,36 @@ export interface Regiao {
   id: number;
   nome: string;
   ordem: number;
+  /** O mês (dia 1º) a partir do qual a região não se lança mais (0028). Vazio, ativa. */
+  encerrada_em?: string | null;
+}
+
+/**
+ * As regiões do lançamento de um mês. A encerrada (INTERIOR, que deixou de
+ * existir) some do mês em que se encerrou em diante — a não ser que ainda
+ * tenha o que mostrar NESTE mês: saldo a faturar vindo de antes, ou medido e
+ * faturado lançados nele. Aí continua, marcada, até o saldo zerar: sumir com
+ * saldo seria perder o que falta faturar. Os meses de antes não mudam.
+ */
+export function regioesDoLancamento<R extends Regiao>(
+  regioes: R[],
+  mes: string,
+  celulas: Pick<Celula, "regiao_id" | "saldo_anterior" | "medido" | "faturado">[],
+): { ativas: (R & { encerrada: boolean })[]; encerradas: R[] } {
+  const temAlgo = new Set(
+    celulas
+      .filter((c) => Number(c.saldo_anterior ?? 0) !== 0 || Number(c.medido) !== 0 || Number(c.faturado) !== 0)
+      .map((c) => c.regiao_id),
+  );
+  const ativas: (R & { encerrada: boolean })[] = [];
+  const encerradas: R[] = [];
+  for (const r of regioes) {
+    const encerrada = !!r.encerrada_em && r.encerrada_em.slice(0, 10) <= mes.slice(0, 10);
+    if (!encerrada) ativas.push({ ...r, encerrada: false });
+    else if (temAlgo.has(r.id)) ativas.push({ ...r, encerrada: true });
+    else encerradas.push(r);
+  }
+  return { ativas, encerradas };
 }
 
 export interface Periodo {

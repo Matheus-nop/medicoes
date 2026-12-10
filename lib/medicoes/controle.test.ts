@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import {
   CATEGORIAS,
   TODAS,
+  regioesDoLancamento,
   idadeDaCelula,
   idadeDoAberto,
   porFaixa,
@@ -402,4 +403,28 @@ test("a aba de medições em aberto: medido do mês, saldo da aba, faturado é o
 
 test("a aba no formato do controle continua sendo controle", () => {
   e(formatoDaAba("REGIÃO\tMedido\tFaturado\tSaldo\nNORTE\t1\t2\t3"), "controle");
+});
+
+test("a região encerrada some do lançamento — mas não com saldo a faturar", () => {
+  const regioes = [
+    { id: 1, nome: "NORTE", ordem: 1, encerrada_em: null },
+    { id: 2, nome: "INTERIOR", ordem: 2, encerrada_em: "2026-11-01" },
+    { id: 3, nome: "VILA KOSMOS", ordem: 3, encerrada_em: "2026-11-01" },
+  ];
+  const zero = (regiao_id: number) => ({ regiao_id, saldo_anterior: 0, medido: 0, faturado: 0 });
+  // antes do mês em que se encerrou, aparece normal
+  deepStrictEqual(regioesDoLancamento(regioes, "2026-10-01", [zero(1), zero(2), zero(3)]).ativas.map((r) => r.nome), [
+    "NORTE",
+    "INTERIOR",
+    "VILA KOSMOS",
+  ]);
+  // do mês em diante, a zerada some; a que ainda tem saldo fica, marcada
+  const nov = regioesDoLancamento(regioes, "2026-11-01", [zero(1), zero(2), { regiao_id: 3, saldo_anterior: 1200, medido: 0, faturado: 0 }]);
+  deepStrictEqual(nov.ativas.map((r) => [r.nome, r.encerrada]), [
+    ["NORTE", false],
+    ["VILA KOSMOS", true],
+  ]);
+  deepStrictEqual(nov.encerradas.map((r) => r.nome), ["INTERIOR"]);
+  // lançado no próprio mês também segura (não some o que acabou de entrar)
+  e(regioesDoLancamento(regioes, "2026-12-01", [{ regiao_id: 2, saldo_anterior: 0, medido: 0, faturado: 50 }]).ativas.some((r) => r.nome === "INTERIOR"), true);
 });

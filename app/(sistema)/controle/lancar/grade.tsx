@@ -31,7 +31,7 @@ import {
   type Periodo,
   type Regiao,
 } from "@/lib/medicoes/controle";
-import { abrirPeriodo, criarRegiao, lancar, type CelulaLancada } from "../acoes";
+import { abrirPeriodo, criarRegiao, encerrarRegiao, lancar, reabrirRegiao, type CelulaLancada } from "../acoes";
 
 /** Uma linha de `controle_valores`, para o histórico da grade. */
 export interface Lancamento {
@@ -102,7 +102,8 @@ export function Grade({
   periodo: Periodo;
   /** O rótulo do mês anterior ("Agosto 2026"), para dizer de onde veio o saldo. */
   anterior: string | null;
-  regioes: Regiao[];
+  /** As do mês: a encerrada só vem quando ainda tem saldo, marcada (`regioesDoLancamento`). */
+  regioes: (Regiao & { encerrada?: boolean })[];
   celulas: Celula[];
   historico: Lancamento[];
   /** O papel é do faturamento ou da diretoria (a 0011). Quem não é, só lê. */
@@ -531,9 +532,40 @@ export function Grade({
                 }`}
               >
                 <header className="flex items-baseline gap-2">
-                  <h3 className="min-w-0 flex-1 truncate text-sm font-semibold">{r.nome}</h3>
+                  <h3 className="min-w-0 flex-1 truncate text-sm font-semibold">
+                    {r.nome}
+                    {r.encerrada && (
+                      <span className="ml-2 text-[11px] font-normal text-manutencao">encerrada — fica até o saldo zerar</span>
+                    )}
+                  </h3>
                   <span className="text-[11px] text-texto-3">saldo</span>
                   <span className="text-sm font-semibold text-saldo tabular-nums">{emReais(b.saldo)}</span>
+                  {podeLancar && !r.encerrada && (
+                    <button
+                      type="button"
+                      disabled={salvando}
+                      title={`Tirar ${r.nome} do lançamento a partir de ${periodo.rotulo}`}
+                      onClick={() => {
+                        const comSaldo = b.saldo !== 0;
+                        const aviso =
+                          `Remover a região ${r.nome} a partir de ${periodo.rotulo}?\n\n` +
+                          "Ela some do lançamento deste mês em diante. Os meses anteriores, o painel e o histórico ficam como estão. Dá para reabrir no pé da página." +
+                          (comSaldo
+                            ? `\n\nAtenção: ${r.nome} ainda tem saldo de ${emReais(b.saldo)}. Ela continua aparecendo, marcada como encerrada, até o saldo zerar.`
+                            : "");
+                        if (!window.confirm(aviso)) return;
+                        setErro(null);
+                        iniciar(async () => {
+                          const res = await encerrarRegiao(r.id, periodo.mes);
+                          if (!res.ok) return setErro(res.erro ?? "Não deu certo.");
+                          router.refresh();
+                        });
+                      }}
+                      className="ml-1 text-[11px] font-semibold text-manutencao underline"
+                    >
+                      Remover
+                    </button>
+                  )}
                 </header>
                 <Progresso fracao={b.fracao} cor="bg-disponivel" />
                 <div className="mt-3 grid grid-cols-[minmax(0,5.5rem)_minmax(0,6rem)_1fr_1fr] items-center gap-x-2 gap-y-1.5 text-xs">
@@ -713,6 +745,47 @@ export function NovaRegiao({ cliente }: { cliente: string }) {
         </Botao>
         {erro && <p className="w-full text-xs text-manutencao">{erro}</p>}
       </form>
+    </Painel>
+  );
+}
+
+/**
+ * As regiões encerradas (0028) que já não aparecem neste mês: o nome, desde
+ * quando, e "Reabrir" — que as devolve ao lançamento de todos os meses.
+ */
+export function RegioesEncerradas({ regioes, podeLancar }: { regioes: Regiao[]; podeLancar: boolean }) {
+  const router = useRouter();
+  const [erro, setErro] = useState<string | null>(null);
+  const [ocupado, iniciar] = useTransition();
+  const desde = (d: string | null | undefined) => (d ? `${d.slice(5, 7)}/${d.slice(0, 4)}` : "—");
+  return (
+    <Painel titulo={`Regiões encerradas · ${regioes.length}`} descricao="Não aparecem mais no lançamento. Os meses em que existiram ficam no painel e no histórico.">
+      <ul className="divide-y divide-borda text-sm">
+        {regioes.map((r) => (
+          <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2">
+            <span className="font-medium">{r.nome}</span>
+            <span className="text-xs text-texto-3">encerrada desde {desde(r.encerrada_em)}</span>
+            {podeLancar && (
+              <button
+                type="button"
+                disabled={ocupado}
+                onClick={() =>
+                  iniciar(async () => {
+                    setErro(null);
+                    const res = await reabrirRegiao(r.id);
+                    if (!res.ok) return setErro(res.erro ?? "Não deu certo.");
+                    router.refresh();
+                  })
+                }
+                className="ml-auto text-xs font-semibold text-acento underline"
+              >
+                Reabrir
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {erro && <p className="px-4 pb-3 text-xs text-manutencao">{erro}</p>}
     </Painel>
   );
 }

@@ -375,16 +375,22 @@ export function Boletim({
                     Reabrir
                   </Botao>
                 )}
-                {mexe && itens.length === 0 && (
+                {mexe && (
                   <Botao
                     variante="discreto"
                     disabled={enviando}
+                    className="text-manutencao"
                     onClick={() => {
-                      if (!window.confirm(`Apagar o ${boletim.numero}, que está vazio?`)) return;
+                      const aviso =
+                        itens.length === 0
+                          ? `Excluir o ${boletim.numero}, que está vazio?`
+                          : `Excluir o ${boletim.numero} (${documentoDoBoletim(boletim)}), com ${itens.length} OM(s) e ${emReais(r.valor)}?\n\n` +
+                            "As OMs ficam livres para entrar no BM certo (cole de novo). Se ele estiver numa medição de locação, sai dela. Não tem volta.";
+                      if (!window.confirm(aviso)) return;
                       fazer(() => apagarBoletim(boletim.id), () => router.push("/"));
                     }}
                   >
-                    Apagar boletim vazio
+                    {itens.length === 0 ? "Apagar boletim vazio" : "Excluir BM aberto por engano"}
                   </Botao>
                 )}
               </div>
