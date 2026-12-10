@@ -73,10 +73,13 @@ export async function carregarControle(
     .order("mes");
   if (e1) return { ok: false, erro: e1.message, faltaMigracao: e1.code === "42P01" };
 
-  const { data: regioesTodas, error: e2 } = await supabase
-    .from("controle_regioes")
-    .select("id, cliente, nome, ordem")
-    .order("ordem");
+  // A região encerrada (0028) também vem: o painel e o histórico são dos meses
+  // em que ela existiu; quem a tira do mês é o lançamento. Sem a 0028, sem ela.
+  let lidas = await supabase.from("controle_regioes").select("id, cliente, nome, ordem, encerrada_em").order("ordem");
+  if (lidas.error && /encerrada_em/.test(lidas.error.message)) {
+    lidas = (await supabase.from("controle_regioes").select("id, cliente, nome, ordem").order("ordem")) as typeof lidas;
+  }
+  const { data: regioesTodas, error: e2 } = lidas;
   if (e2) return { ok: false, erro: e2.message, faltaMigracao: e2.code === "42P01" };
 
   const clientes = [
@@ -90,7 +93,7 @@ export async function carregarControle(
   const periodos = ((todos ?? []) as Periodo[]).filter((p) => p.cliente === cliente);
   const bases = ((regioesTodas ?? []) as (Regiao & { cliente: string })[])
     .filter((r) => r.cliente === cliente)
-    .map(({ id, nome, ordem }) => ({ id, nome, ordem }));
+    .map(({ id, nome, ordem, encerrada_em }) => ({ id, nome, ordem, encerrada_em: encerrada_em ?? null }));
   // O recorte: base que não é do cliente, ou tipo que não existe, vale "todos".
   const base = basePedida && bases.some((r) => r.nome === basePedida) ? basePedida : TODAS;
   const tipo = CATEGORIAS.includes(tipoPedido as Categoria) ? (tipoPedido as Categoria) : null;

@@ -751,3 +751,31 @@ select (select count(*) from medicoes.boletim_oms where om = '9990001') as om_do
        (select count(*) from medicoes.boletins where cliente = 'PROVA APAGA') as sobrou_so_o_fechado;
 rollback;
 */
+
+
+-- ── 29. A região do controle encerrada (0028) ──
+-- Esperado, nesta ordem: o faturamento cria a região (INSERT 0 1) e a encerra
+-- em novembro (UPDATE 1); encerrar no dia 15, ERROR 23514 (check: só dia 1º);
+-- apagar a região, ERROR 42501 (permission denied: o histórico fica); e o
+-- orçamento não reabre: UPDATE 0, e ela continua encerrada em 2099-11-01.
+-- Precisa de alguém de faturamento e de orçamento.
+/*
+begin;
+-- o faturamento cria a região e a encerra; o orçamento tenta reabrir; data fora do dia 1º
+select set_config('request.jwt.claims', json_build_object('sub', (select p.id::text from medicoes.perfis p where p.ativo and p.papel = 'faturamento' order by p.id limit 1))::text, true);
+set local role authenticated;
+insert into medicoes.controle_regioes (cliente, nome, ordem) values ('PROVA 29', 'INTERIOR', 1);
+update medicoes.controle_regioes set encerrada_em = '2099-11-01' where cliente = 'PROVA 29';
+savepoint a;
+update medicoes.controle_regioes set encerrada_em = '2099-11-15' where cliente = 'PROVA 29';
+rollback to a;
+savepoint b;
+delete from medicoes.controle_regioes where cliente = 'PROVA 29';
+rollback to b;
+reset role;
+select set_config('request.jwt.claims', json_build_object('sub', (select p.id::text from medicoes.perfis p where p.ativo and p.papel = 'orcamento' order by p.id limit 1))::text, true);
+set local role authenticated;
+update medicoes.controle_regioes set encerrada_em = null where cliente = 'PROVA 29';
+select encerrada_em as continua_encerrada from medicoes.controle_regioes where cliente = 'PROVA 29';
+rollback;
+*/

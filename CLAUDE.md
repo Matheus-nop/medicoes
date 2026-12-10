@@ -111,6 +111,14 @@ desfaz isso logo depois de criar.
   indenização (extravios) de um cliente, por **região**, num **período**. Não é
   o boletim: é o contrato inteiro, lançado no sistema ou importado da aba do
   mês enquanto a planilha existir.
+- **região encerrada** (controle, 0028, `encerrada_em`): a região que deixou
+  de existir (INTERIOR) não se apaga — os valores dela são append-only e
+  contam no saldo, no painel e no histórico. "Remover", no cartão da região
+  em `/controle/lancar`, a **encerra** a partir do mês aberto: ela some do
+  lançamento desse mês em diante, a não ser que ainda tenha saldo a faturar
+  ou valor lançado no mês — aí fica, marcada, até zerar
+  (`regioesDoLancamento`). As encerradas ficam no pé da página, com
+  "Reabrir". Faturamento e diretoria (a policy de alterar região).
 - **período**: um mês — o mês da MEDIÇÃO, e não o da aba da planilha. A
   planilha nomeia a aba pelo mês em que fecha: a aba SETEMBRO é a medição de
   agosto, o período "Agosto 2026" (0016). Em outubro se lança setembro. Guarda
@@ -453,4 +461,4 @@ desfaz isso logo depois de criar.
       fichas da AEGEA (`juntar-fichas-da-aegea.sql`). Depois: a
       tabela de preço por contrato e a locação alimentando o controle.
 - As provas de RLS de todas as migrações estão em
-  `supabase/scripts/provar-as-travas.sql` (trechos 1 a 28).
+  `supabase/scripts/provar-as-travas.sql` (trechos 1 a 29).

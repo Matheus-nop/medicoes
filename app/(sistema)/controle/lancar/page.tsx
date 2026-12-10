@@ -5,7 +5,8 @@ import { sessaoAtual } from "@/lib/supabase/papel";
 import { podeLancar, quemLanca } from "@/lib/medicoes/papeis";
 import { carregarControle } from "../dados";
 import { EscolherPeriodo } from "../vivo";
-import { Grade, NovoPeriodo, NovaRegiao, type Lancamento } from "./grade";
+import { regioesDoLancamento } from "@/lib/medicoes/controle";
+import { Grade, NovoPeriodo, NovaRegiao, RegioesEncerradas, type Lancamento } from "./grade";
 
 export const dynamic = "force-dynamic";
 
@@ -40,7 +41,13 @@ export default async function LancarMedicoes({
     );
   }
 
-  const { cliente, clientes, periodos, periodo, regioes, celulas } = carga;
+  const { cliente, clientes, periodos, periodo, regioes: todasAsRegioes, celulas } = carga;
+  // A região encerrada (0028) some do mês em que se encerrou em diante — a não
+  // ser que ainda tenha saldo a faturar ou valor lançado neste mês.
+  const doMes = periodo
+    ? regioesDoLancamento(todasAsRegioes, periodo.mes, celulas)
+    : { ativas: todasAsRegioes.map((r) => ({ ...r, encerrada: false })), encerradas: [] };
+  const regioes = doMes.ativas;
 
   // O mês anterior, só para dizer de onde veio o saldo — o valor vem da view.
   const anterior = periodo ? [...periodos].reverse().find((p) => p.mes < periodo.mes) : undefined;
@@ -183,6 +190,7 @@ export default async function LancarMedicoes({
           <NovaRegiao cliente={cliente} />
         </div>
       )}
+      {doMes.encerradas.length > 0 && <RegioesEncerradas regioes={doMes.encerradas} podeLancar={pode} />}
     </div>
   );
 }

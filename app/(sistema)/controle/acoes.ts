@@ -80,6 +80,43 @@ export async function criarRegiao(cliente: string, nome: string): Promise<Result
   return { ok: true };
 }
 
+/**
+ * Encerra a região a partir do mês (a INTERIOR, que deixou de existir): ela
+ * some do lançamento desse mês em diante, e os meses de antes ficam como
+ * estão. Com saldo a faturar, ela continua no lançamento até zerar. Não se
+ * apaga: os valores dela são append-only e contam no histórico (0028).
+ */
+export async function encerrarRegiao(regiaoId: number, mes: string): Promise<Resultado> {
+  const dia1 = `${mes.slice(0, 7)}-01`;
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("controle_regioes")
+    .update({ encerrada_em: dia1 })
+    .eq("id", regiaoId)
+    .select("id");
+  if (error) {
+    if (/encerrada_em/.test(error.message)) return { ok: false, erro: "Falta aplicar a migração 0028_regiao_encerrada.sql no Supabase." };
+    return { ok: false, erro: recado(error, "encerrar a região") };
+  }
+  if (!data?.length) return { ok: false, erro: `Seu usuário não pode encerrar região: quem lança as medições é ${quemLanca("controle")}.` };
+  refazer();
+  return { ok: true };
+}
+
+/** Desfaz o encerramento: a região volta ao lançamento de todos os meses. */
+export async function reabrirRegiao(regiaoId: number): Promise<Resultado> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("controle_regioes")
+    .update({ encerrada_em: null })
+    .eq("id", regiaoId)
+    .select("id");
+  if (error) return { ok: false, erro: recado(error, "reabrir a região") };
+  if (!data?.length) return { ok: false, erro: `Seu usuário não pode reabrir região: quem lança as medições é ${quemLanca("controle")}.` };
+  refazer();
+  return { ok: true };
+}
+
 export interface CelulaLancada {
   regiaoId: number;
   categoria: Categoria;
