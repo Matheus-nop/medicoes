@@ -11,6 +11,7 @@ import {
   IconeLocacao,
   IconeMedicoes,
   IconePainel,
+  IconePendentes,
   IconeReceber,
   IconeRelatorio,
   IconeUsuarios,
@@ -32,6 +33,9 @@ import {
 //   Medição de locação — os boletins do Sisloc de cada base, importados do
 //     PDF, compondo a medição do mês na planilha padrão da AEGEA.
 //
+//   Pendentes de faturamento — o medido que ainda não virou nota: as OMs de
+//     BM fechado ou enviado e não faturadas, com o relatório em PDF e planilha.
+//
 //   Contratos — o que vence, o que reajusta e quanto já foi medido. O contador
 //     do item é o de contratos pedindo ação (ver `contratosPedindoAtencao`).
 const SECOES = [
@@ -49,6 +53,7 @@ const SECOES = [
     itens: [
       { href: "/controle/lancar", rotulo: "Lançar medições", Icone: IconeLancar },
       { href: "/locacao", rotulo: "Medição de locação", Icone: IconeLocacao },
+      { href: "/pendentes", rotulo: "Pendentes de faturamento", Icone: IconePendentes },
       { href: "/controle", rotulo: "Painel executivo", Icone: IconePainel },
     ],
   },

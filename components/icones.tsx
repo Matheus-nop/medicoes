@@ -122,3 +122,14 @@ export const IconeUsuarios = svg(
   </>,
 );
 
+
+/** Pendentes de faturamento: a folha medida com o relógio — falta virar nota. */
+export const IconePendentes = svg(
+  <>
+    <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h4" />
+    <path d="M14 3l5 5v2" />
+    <path d="M8.5 8.5h4M8.5 12h2.5" />
+    <circle cx="17" cy="17" r="4.5" />
+    <path d="M17 15v2.2l1.4 1" />
+  </>,
+);
