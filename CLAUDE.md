@@ -82,6 +82,18 @@ desfaz isso logo depois de criar.
 - **OM faturada**: a Rio+ fatura OM por OM (`om_faturadas`, 0004). Só com o
   boletim fechado ou enviado; o boletim inteiro faturado conta todas.
 - **medido**: o que saiu num boletim fechado. **saldo**: medido e não faturado.
+- **pendentes de faturamento** (`/pendentes`): o medido que ainda não virou
+  nota — as OMs de BM **fechado** ou **enviado** que não foram marcadas como
+  faturadas (uma a uma ou com o BM inteiro). Nada se digita: sai da situação
+  dos boletins, e por isso só fica certo se o time andar o BM na hora (o
+  passo a passo do time é o documento "Processo de medição de manutenção").
+  Recorte por cliente (pelo vínculo), regional e período (`?cliente=&regional=&de=&ate=`);
+  por mês, por base, por tipo de equipamento (`tipoDoEquipamento`, do nome
+  do Sisloc) e por situação; o BM fechado há mais de 10 dias aparece em
+  aviso (fecha até o dia 5, envia até o dia 10). Sai no papel da casa
+  (`/pendentes/folha`) e em planilha (`/pendentes/planilha`: Resumo com
+  fórmulas sobre a aba Manutenções, uma linha por OM). A conta é de
+  `lib/medicoes/pendentes.ts`.
 - **Dois lançamentos, dois times.** "Lançar medições de manutenção" (`/`) é do
   **orçamento**: o boletim, OM por OM, colado do Sisloc. "Lançar medições"
   (`/controle/lancar`) é do **faturamento**: o controle por região, conforme o
