@@ -12,6 +12,8 @@ import {
   CATEGORIAS,
   TODAS,
   regioesDoLancamento,
+  manutencaoDosBoletins,
+  periodoDaNota,
   idadeDaCelula,
   idadeDoAberto,
   porFaixa,
@@ -427,4 +429,19 @@ test("a região encerrada some do lançamento — mas não com saldo a faturar",
   deepStrictEqual(nov.encerradas.map((r) => r.nome), ["INTERIOR"]);
   // lançado no próprio mês também segura (não some o que acabou de entrar)
   e(regioesDoLancamento(regioes, "2026-12-01", [{ regiao_id: 2, saldo_anterior: 0, medido: 0, faturado: 50 }]).ativas.some((r) => r.nome === "INTERIOR"), true);
+});
+
+test("a manutenção vem dos boletins do mês de início em diante", () => {
+  e(manutencaoDosBoletins("2027-01-01", "2026-12-01"), false);
+  e(manutencaoDosBoletins("2027-01-01", "2027-01-01"), true);
+  e(manutencaoDosBoletins("2027-01-01", "2027-03-01"), true);
+  e(manutencaoDosBoletins(null, "2027-03-01"), false);
+});
+
+test("a nota conta no período do mês anterior ao dela", () => {
+  // a medição de janeiro faturada em fevereiro zera o saldo de janeiro
+  e(periodoDaNota("2027-02-10"), "2027-01-01");
+  // a nota de janeiro é de dezembro, que ainda é digitado
+  e(periodoDaNota("2027-01-15"), "2026-12-01");
+  e(periodoDaNota("2027-03-31"), "2027-02-01");
 });

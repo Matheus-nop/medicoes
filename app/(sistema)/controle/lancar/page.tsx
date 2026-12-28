@@ -5,7 +5,8 @@ import { sessaoAtual } from "@/lib/supabase/papel";
 import { podeLancar, quemLanca } from "@/lib/medicoes/papeis";
 import { carregarControle } from "../dados";
 import { EscolherPeriodo } from "../vivo";
-import { regioesDoLancamento } from "@/lib/medicoes/controle";
+import { manutencaoDosBoletins, regioesDoLancamento } from "@/lib/medicoes/controle";
+import { BoletinsFora, type BoletimFora } from "./fora";
 import { Grade, NovoPeriodo, NovaRegiao, RegioesEncerradas, type Lancamento } from "./grade";
 
 export const dynamic = "force-dynamic";
@@ -77,6 +78,30 @@ export default async function LancarMedicoes({
     }));
   }
 
+  // Do mês de início em diante (0029), a manutenção vem dos boletins: o
+  // quadro a mostra sem campo, e os BMs que não acharam região aparecem.
+  let inicio: string | null = null;
+  let fora: BoletimFora[] = [];
+  {
+    const { data } = await supabase
+      .from("controle_manutencao_inicio_atual")
+      .select("mes")
+      .eq("cliente", cliente)
+      .maybeSingle();
+    inicio = (data?.mes as string | undefined) ?? null;
+  }
+  const daManutencao = !!periodo && manutencaoDosBoletins(inicio, periodo.mes);
+  if (daManutencao && periodo) {
+    const { data } = await supabase
+      .from("boletins_no_controle")
+      .select("boletim_id, numero, base, referencia, regional")
+      .eq("cliente_controle", cliente)
+      .is("regiao_id", null)
+      .eq("mes", periodo.mes)
+      .order("base");
+    fora = (data ?? []) as BoletimFora[];
+  }
+
   return (
     <div className="space-y-5">
       <Cabecalho
@@ -128,7 +153,15 @@ export default async function LancarMedicoes({
           </li>
           <li>
             <strong>2.</strong> Em cada base, digite o <strong>medido</strong> e o{" "}
-            <strong>faturado</strong> do mês. O saldo do mês anterior já vem.
+            <strong>faturado</strong> do mês
+            {daManutencao ? (
+              <>
+                {" "}
+                de <strong>locação</strong> e <strong>indenização</strong>. A manutenção vem sozinha dos
+                boletins
+              </>
+            ) : null}
+            . O saldo do mês anterior já vem.
           </li>
           <li>
             <strong>3.</strong> Clique em <strong>Salvar</strong>, no alto do quadro. O painel mostra
@@ -137,8 +170,11 @@ export default async function LancarMedicoes({
         </ol>
       )}
 
+      {daManutencao && periodo && <BoletinsFora boletins={fora} periodo={periodo.rotulo} />}
+
       {periodo && regioes.length > 0 ? (
         <Grade
+          manutencaoDosBoletins={daManutencao}
           // A grade renasce quando o período muda ou alguém lança: o que ela
           // mostra é o que está no banco.
           key={`${periodo.id}:${historico[0]?.id ?? 0}`}
