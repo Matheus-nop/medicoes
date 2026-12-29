@@ -4,6 +4,8 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import {
   acharBase,
+  baseDaColagem,
+  copiaDaBase,
   dadosDoBoletimNovo,
   proximoDocumento,
   type Base,
@@ -23,6 +25,7 @@ import {
   type SituacaoBoletim,
 } from "@/lib/medicoes/medicoes";
 import { quemLanca } from "@/lib/medicoes/papeis";
+import { chaveDaFicha, type Vinculo } from "@/lib/medicoes/arquivo";
 
 export interface Resultado {
   ok: boolean;
@@ -107,6 +110,13 @@ function refazer(boletimId?: number) {
  * Guarda `nome` (como o Sisloc escreveu) entre os nomes da base `base` do
  * cadastro, quando são diferentes. Sem a 0017, ou sem a base, não faz nada.
  */
+/** O grupo de um nome de cliente: os nomes ligados pelo vínculo (0012) são um cliente só. */
+async function grupoDoCliente(supabase: Awaited<ReturnType<typeof createClient>>): Promise<(cliente: string) => string> {
+  const { data, error } = await supabase.from("vinculos_de_cliente").select("nome, cliente");
+  const vinculos = (error ? [] : (data ?? [])) as Vinculo[];
+  return (c: string) => chaveDaFicha(c, vinculos);
+}
+
 async function lembrarNomeDaBase(
   supabase: Awaited<ReturnType<typeof createClient>>,
   cliente: string,
@@ -203,7 +213,13 @@ export async function incluirOms(entrada: {
     const conhecido = lista.find((b) => chaveDoCliente(b.cliente) === chave)?.cliente;
     const nomeDoCliente = (conhecido ?? entrada.cliente).trim();
     const baseEscolhida = entrada.escolha?.base?.trim() || entrada.base;
-    const daBase = acharBase(bases, entrada.cliente, baseEscolhida);
+    // A base no cliente do Sisloc ou, pelo nome, em outro nome de cliente do
+    // grupo (o vínculo) — a tela já trocou a parecida pelo nome do cadastro.
+    const grupoDe = await grupoDoCliente(supabase);
+    const achada = baseDaColagem(bases, entrada.cliente, baseEscolhida, grupoDe);
+    const doGrupo = achada.como === "parecida" ? null : achada.base;
+    const deOutroNome = doGrupo && chaveDoCliente(doGrupo.cliente) !== chave ? doGrupo : null;
+    const daBase = doGrupo;
     const destino = chaveDoDestino(entrada.cliente, daBase?.nome ?? baseEscolhida);
     const mesmaBase = lista.find((b) => chaveDoDestino(b.cliente, b.base) === destino);
     // O cadastro manda; o último boletim da base completa; o cliente dá o papel.
@@ -225,7 +241,16 @@ export async function incluirOms(entrada: {
         modelo: dados.modelo,
         // O próximo número da base ("08" → "09"), como o cliente conta —
         // ou o que a pessoa escreveu no cartão.
-        documento: documento || (nomeDaBase ? proximoDocumento(lista, nomeDoCliente, nomeDaBase) : null),
+        documento:
+          documento ||
+          (nomeDaBase
+            ? String(
+                Math.max(
+                  Number(proximoDocumento(lista, nomeDoCliente, nomeDaBase)),
+                  deOutroNome ? Number(proximoDocumento(lista, deOutroNome.cliente, nomeDaBase)) : 0,
+                ),
+              ).padStart(2, "0")
+            : null),
         referencia: referencia || mesDaColagem(),
         criado_por: auth.user.id,
       })
@@ -236,6 +261,25 @@ export async function incluirOms(entrada: {
     numero = data.numero as string;
     // Base nova entra no cadastro com o que se sabe dela — da próxima vez o
     // boletim já nasce com os dados que alguém completar lá.
+    // Base de outro nome de cliente do grupo: entra a ficha dela para este
+    // cliente, com a regional e o nome do Sisloc — é o que põe o BM na pasta
+    // da base e na região do controle sem ninguém preencher de novo.
+    if (deOutroNome && !cadastro.error) {
+      const copia = copiaDaBase(deOutroNome, nomeDoCliente, entrada.escolha?.lembrarComo ?? entrada.base);
+      // Uma com o mesmo nome neste cliente, sem regional (aberta pela colagem
+      // em branco), recebe os dados em vez de barrar a cópia.
+      const ja = acharBase(bases, nomeDoCliente, deOutroNome.nome);
+      if (!ja) await supabase.from("bases").insert(copia);
+      else if (!ja.regional?.trim()) {
+        const { cliente: _c, nome: _n, ...dadosDaCopia } = copia;
+        void _c;
+        void _n;
+        await supabase
+          .from("bases")
+          .update({ ...dadosDaCopia, apelidos: [...new Set([...(ja.apelidos ?? []), ...(copia.apelidos ?? [])])] })
+          .eq("id", ja.id);
+      }
+    }
     if (!daBase && nomeDaBase && !cadastro.error) {
       await supabase.from("bases").insert({
         cliente: nomeDoCliente,

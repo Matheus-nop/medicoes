@@ -5,7 +5,8 @@ import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Aviso, Botao, CAMPO, Campo, Painel, Selo } from "@/components/ui";
 import { emReais } from "@/lib/medicoes/dinheiro";
-import { acharBase, basesDoCliente, dadosDoBoletimNovo, proximoDocumento, type Base } from "@/lib/medicoes/bases";
+import { baseDaColagem, dadosDoBoletimNovo, proximoDocumento, type Base } from "@/lib/medicoes/bases";
+import { chaveDaFicha, type Vinculo } from "@/lib/medicoes/arquivo";
 import {
   ROTULO_FONTE,
   ROTULO_MODELO,
@@ -48,6 +49,7 @@ export function ColarDoSisloc({
   abertos,
   jaMedidas,
   bases = [],
+  vinculos = [],
   todos = [],
   recolhido = false,
 }: {
@@ -59,6 +61,8 @@ export function ColarDoSisloc({
   jaMedidas: Record<string, string>;
   /** O cadastro de bases: o que o boletim novo vai puxar. */
   bases?: Base[];
+  /** Os nomes do mesmo cliente (0012): a base se procura no grupo. */
+  vinculos?: Vinculo[];
   /** Todos os boletins (cliente, base, documento): o próximo Documento Nº. */
   todos?: { cliente: string; base: string | null; documento: string | null }[];
   /** Começa fechado — dentro do boletim que já tem OMs, colar é o de menos. */
@@ -87,6 +91,7 @@ export function ColarDoSisloc({
     setEscolhas((e) => ({ ...e, [chave]: { ...e[chave], [campo]: valor } }));
 
   const grupos = useMemo(() => (leitura ? porDestino(leitura.linhas) : []), [leitura]);
+  const grupoDe = useMemo(() => (c: string) => chaveDaFicha(c, vinculos), [vinculos]);
 
   const doBoletim = boletim ? chaveDoDestino(boletim.cliente, boletim.base) : null;
   const clienteDoBoletim = boletim ? chaveDoCliente(boletim.cliente) : null;
@@ -151,18 +156,30 @@ export function ColarDoSisloc({
     const levaSem = comSemOrcamento.has(g.chave);
     const novas = levaSem ? naoMedidas : naoMedidas.filter((l) => l.valor > 0);
     // A base de verdade: a que a pessoa escolheu, ou a do cadastro que tem
-    // este nome (ou o tem entre os outros nomes dela), ou o nome do Sisloc.
+    // este nome (ou o tem entre os outros nomes dela) — no cliente ou no grupo
+    // dele —, ou a de nome quase igual; senão, o nome do Sisloc.
     const escolha = escolhas[g.chave] ?? {};
-    const baseEfetiva = escolha.base ?? acharBase(bases, g.cliente, g.base)?.nome ?? g.base;
-    const cadastro = acharBase(bases, g.cliente, baseEfetiva);
-    const chaveEfetiva = chaveDoDestino(g.cliente, cadastro?.nome ?? baseEfetiva);
+    const escolheu = escolha.base !== undefined;
+    const achada = baseDaColagem(bases, g.cliente, escolheu ? escolha.base : g.base, grupoDe);
+    // A pessoa escreveu o nome de uma base nova: o sistema não troca por uma parecida.
+    const cadastro = escolheu && achada.como === "parecida" ? null : achada.base;
+    const como = escolheu ? null : achada.como;
+    const parecidas = escolheu ? [] : achada.parecidas;
+    const nomeDaBase = cadastro?.nome ?? (escolheu ? (escolha.base ?? "") : g.base);
+    const chaveEfetiva = chaveDoDestino(g.cliente, nomeDaBase);
     const destino =
       boletim ?? abertos.find((b) => chaveDoDestino(b.cliente, b.base) === chaveEfetiva) ?? null;
-    const nomeDaBase = cadastro?.nome ?? baseEfetiva;
-    const documento = escolha.documento ?? (nomeDaBase ? proximoDocumento(todos, g.cliente, nomeDaBase) : "");
+    // Base de outro nome de cliente do grupo: a numeração continua a dela.
+    const doc = (c: string) => Number(proximoDocumento(todos, c, nomeDaBase));
+    const documento =
+      escolha.documento ??
+      (nomeDaBase
+        ? String(Math.max(doc(g.cliente), cadastro ? doc(cadastro.cliente) : 0)).padStart(2, "0")
+        : "");
     const referencia =
       escolha.referencia ?? mesDaColagem();
-    return { naoMedidas, levaSem, novas, destino, cadastro, nomeDaBase, documento, referencia };
+    const deOutroNome = Boolean(cadastro) && chaveDoCliente(cadastro!.cliente) !== chaveDoCliente(g.cliente);
+    return { naoMedidas, levaSem, novas, destino, cadastro, nomeDaBase, documento, referencia, como, parecidas, deOutroNome };
   };
 
   // O que vai para o servidor: a base, o número e o mês do cartão, e o nome do
@@ -229,10 +246,10 @@ export function ColarDoSisloc({
   // Função que desenha, e não componente: um componente declarado dentro de
   // outro nasce de novo a cada render e perde o estado do que está embaixo.
   function desenharGrupo(g: GrupoDeDestino, deOutraBase = false) {
-    const { naoMedidas, levaSem, novas, destino, cadastro, nomeDaBase, documento, referencia } = doGrupo(g);
+    const { naoMedidas, levaSem, novas, destino, cadastro, nomeDaBase, documento, referencia, como, parecidas, deOutroNome } = doGrupo(g);
     const repetidas = g.linhas.length - naoMedidas.length;
     const editando = editandoDestino.has(g.chave);
-    const doCliente = basesDoCliente(bases, g.cliente);
+    const doCliente = basesDoGrupo(bases, g.cliente, grupoDe);
     // A base nova (fora do cadastro) com o nome que a pessoa escreve.
     const baseNova = !cadastro;
     const outroNome = Boolean(g.base) && chaveDoDestino(g.cliente, g.base) !== chaveDoDestino(g.cliente, nomeDaBase);
@@ -309,7 +326,7 @@ export function ColarDoSisloc({
             <div className="mt-2 grid gap-2 border-t border-borda pt-2 sm:grid-cols-3">
               <Campo rotulo="Base" className="sm:col-span-3">
                 <select
-                  value={baseNova ? "__nova__" : (cadastro?.nome ?? "")}
+                  value={baseNova ? "__nova__" : (doCliente.find((b) => chaveDoDestino("", b.nome) === chaveDoDestino("", cadastro?.nome))?.nome ?? cadastro?.nome ?? "")}
                   onChange={(e) =>
                     escolher(g.chave, "base", e.target.value === "__nova__" ? g.base : e.target.value)
                   }
@@ -318,6 +335,8 @@ export function ColarDoSisloc({
                   {doCliente.map((b) => (
                     <option key={b.nome} value={b.nome}>
                       {b.nome}
+                      {chaveDoCliente(b.cliente) !== chaveDoCliente(g.cliente) ? ` — ${b.cliente}` : ""}
+                      {b.regional ? "" : " (sem regional)"}
                     </option>
                   ))}
                   <option value="__nova__">Base nova (fora do cadastro)…</option>
@@ -357,6 +376,34 @@ export function ColarDoSisloc({
                   colagem, vai sozinho para cá.
                 </p>
               )}
+            </div>
+          )}
+          {como === "parecida" && cadastro && (
+            <p className="mt-1 rounded-md bg-reservado/10 px-2 py-1 text-texto">
+              Achada pelo nome parecido no cadastro: o Sisloc escreve &quot;{g.base}&quot;. Confira — se for
+              outra, troque em &quot;Editar destino&quot;. Ao abrir, o nome do Sisloc passa a ser um dos nomes
+              de {cadastro.nome}.
+            </p>
+          )}
+          {deOutroNome && cadastro && (
+            <p className="mt-1 text-texto-3">
+              A ficha está em {cadastro.cliente}: entra no cadastro também para {g.cliente}, com a mesma
+              regional{cadastro.regional ? ` (${cadastro.regional})` : ""} e os mesmos dados.
+            </p>
+          )}
+          {!cadastro && parecidas.length > 0 && !boletim && (
+            <div className="mt-1 flex flex-wrap items-center gap-1.5">
+              <span className="text-texto-2">É uma destas do cadastro?</span>
+              {parecidas.map((b) => (
+                <button
+                  key={`${b.cliente}|${b.nome}`}
+                  type="button"
+                  onClick={() => escolher(g.chave, "base", b.nome)}
+                  className="rounded-md border border-acento/40 bg-superficie px-2 py-0.5 font-semibold text-acento hover:bg-acento-fraco"
+                >
+                  {b.nome}
+                </button>
+              ))}
             </div>
           )}
           <p className="mt-0.5 text-texto-2">
@@ -684,4 +731,23 @@ function Resumo({
       {detalhe && <p className="text-[11px] text-texto-3">{detalhe}</p>}
     </div>
   );
+}
+
+/**
+ * As bases do cadastro para escolher o destino: as do grupo do cliente (os
+ * nomes ligados pelo vínculo), uma por nome — a que tem regional, de
+ * preferência a do próprio cliente —, em ordem.
+ */
+function basesDoGrupo(bases: Base[], cliente: string, grupoDe: (c: string) => string): Base[] {
+  const g = grupoDe(cliente);
+  const k = chaveDoCliente(cliente);
+  const porNome = new Map<string, Base>();
+  const nota = (b: Base) => (b.regional?.trim() ? 2 : 0) + (chaveDoCliente(b.cliente) === k ? 1 : 0);
+  for (const b of bases) {
+    if (grupoDe(b.cliente) !== g) continue;
+    const n = chaveDoDestino("", b.nome);
+    const ja = porNome.get(n);
+    if (!ja || nota(b) > nota(ja)) porNome.set(n, b);
+  }
+  return [...porNome.values()].sort((a, b) => a.nome.localeCompare(b.nome));
 }
