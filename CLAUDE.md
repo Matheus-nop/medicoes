@@ -97,7 +97,23 @@ desfaz isso logo depois de criar.
 - **Dois lançamentos, dois times.** "Lançar medições de manutenção" (`/`) é do
   **orçamento**: o boletim, OM por OM, colado do Sisloc. "Lançar medições"
   (`/controle/lancar`) é do **faturamento**: o controle por região, conforme o
-  faturamento anda, e é o que o painel mostra. Um não alimenta o outro sozinho.
+  faturamento anda, e é o que o painel mostra. Até dezembro/2026 um não
+  alimentava o outro; do **mês de início** de cada cliente em diante
+  (`controle_manutencao_inicio`, janeiro/2027 para todos), a **manutenção do
+  controle vem dos boletins** (0029) e só locação e indenização se digitam.
+- **manutenção dos boletins** (0029, `manutencao_dos_boletins`, por dentro de
+  `controle_atual` — o painel, o contrato e o recebimento veem sem mudar):
+  **medido** = as OMs dos BMs fechados, enviados ou faturados, no período do
+  mês de referência do BM; **faturado** = cada OM na data da nota (a de
+  "Marcar faturada", ou o dia em que o BM foi marcado faturado), no período do
+  **mês anterior ao da nota** — a nota de fevereiro é a aba FEV, a medição de
+  janeiro (`periodoDaNota`). Só conta a nota que cai em período do início em
+  diante: a regularização dos BMs antigos tem de acabar antes (a marcada
+  depois conta de novo o que dezembro digitou). A região é a regional da base
+  no cadastro, pela chave; sem regional, a região com o nome da base. O BM que
+  não acha região fica de fora e aparece no lançamento do mês
+  (`boletins_no_controle`). Manutenção digitada do início em diante a view
+  ignora e a policy restritiva recusa. O início muda pelo SQL Editor.
 - **arquivo por cliente** (`/clientes`): a ficha de cada cliente, com a
   manutenção (boletins por base, cada um com o seu papel) e o faturamento (as
   bases e os meses do controle, cada um com o seu relatório), e o extrato de
@@ -481,5 +497,8 @@ desfaz isso logo depois de criar.
       `0027`, a ficha escolhida para o BM (**aplicada**), com o acerto das
       fichas da AEGEA (`juntar-fichas-da-aegea.sql`). Depois: a
       tabela de preço por contrato e a locação alimentando o controle.
+- [~] A manutenção do controle vem dos boletins (`0029`), de janeiro/2027 em
+      diante. Falta aplicar, completar a regional de toda base e acabar a
+      regularização dos BMs antigos até 31/01/2027.
 - As provas de RLS de todas as migrações estão em
-  `supabase/scripts/provar-as-travas.sql` (trechos 1 a 29).
+  `supabase/scripts/provar-as-travas.sql` (trechos 1 a 30).

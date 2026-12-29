@@ -83,6 +83,25 @@ export function regioesDoLancamento<R extends Regiao>(
   return { ativas, encerradas };
 }
 
+/**
+ * A manutenção deste período vem dos boletins (0029), e não se digita: do mês
+ * de início do cliente em diante. Sem início, é digitada, como antes.
+ */
+export function manutencaoDosBoletins(inicio: string | null | undefined, mes: string): boolean {
+  return !!inicio && mes.slice(0, 7) >= inicio.slice(0, 7);
+}
+
+/**
+ * O período em que a nota conta no controle: o mês ANTERIOR ao da nota. A nota
+ * de fevereiro entra na aba FEVEREIRO da planilha, que é a medição de janeiro
+ * (a 0016) — é a mesma conta de `manutencao_dos_boletins` (0029).
+ */
+export function periodoDaNota(data: string): string {
+  const [a, m] = data.slice(0, 7).split("-").map(Number);
+  const d = new Date(Date.UTC(a, m - 2, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-01`;
+}
+
 export interface Periodo {
   id: number;
   cliente: string;

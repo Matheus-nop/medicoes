@@ -779,3 +779,43 @@ update medicoes.controle_regioes set encerrada_em = null where cliente = 'PROVA 
 select encerrada_em as continua_encerrada from medicoes.controle_regioes where cliente = 'PROVA 29';
 rollback;
 */
+
+
+-- ── 30. A manutenção do controle vem dos boletins (0029) ──
+-- Esperado, nesta ordem: o cliente de prova nasce com início em janeiro/2099
+-- (INSERT 0 1, 0 1, 0 2); o faturamento lança a manutenção de dezembro/2098
+-- (INSERT 0 1: antes do início ainda se digita) e a locação de janeiro
+-- (INSERT 0 1); a manutenção de janeiro, ERROR 42501 (new row violates
+-- row-level security policy "manutencao_vem_dos_boletins"); mudar o início
+-- pela tela, ERROR 42501 (permission denied). No fim, 0 manutenção digitada
+-- em janeiro e o início continua 2099-01-01.
+-- Precisa de alguém de faturamento.
+/*
+begin;
+-- um cliente de prova com início em janeiro/2099; dezembro/2098 ainda se digita
+insert into medicoes.controle_regioes (cliente, nome, ordem) values ('PROVA 30', 'NORTE', 1);
+insert into medicoes.controle_manutencao_inicio (cliente, mes) values ('PROVA 30', '2099-01-01');
+insert into medicoes.controle_periodos (cliente, mes, rotulo) values ('PROVA 30', '2098-12-01', 'Dezembro 2098'), ('PROVA 30', '2099-01-01', 'Janeiro 2099');
+select set_config('request.jwt.claims', json_build_object('sub', (select p.id::text from medicoes.perfis p where p.ativo and p.papel = 'faturamento' order by p.id limit 1))::text, true);
+set local role authenticated;
+-- dezembro: manutenção ainda se digita
+insert into medicoes.controle_valores (periodo_id, regiao_id, categoria, medido, faturado, quem)
+select p.id, r.id, 'manutencao', 100, 0, auth.uid() from medicoes.controle_periodos p join medicoes.controle_regioes r on r.cliente = p.cliente where p.cliente = 'PROVA 30' and p.mes = '2098-12-01';
+-- janeiro: locação se digita
+insert into medicoes.controle_valores (periodo_id, regiao_id, categoria, medido, faturado, quem)
+select p.id, r.id, 'locacao', 100, 0, auth.uid() from medicoes.controle_periodos p join medicoes.controle_regioes r on r.cliente = p.cliente where p.cliente = 'PROVA 30' and p.mes = '2099-01-01';
+-- janeiro: manutenção não
+savepoint a;
+insert into medicoes.controle_valores (periodo_id, regiao_id, categoria, medido, faturado, quem)
+select p.id, r.id, 'manutencao', 100, 0, auth.uid() from medicoes.controle_periodos p join medicoes.controle_regioes r on r.cliente = p.cliente where p.cliente = 'PROVA 30' and p.mes = '2099-01-01';
+rollback to a;
+-- o início não se muda pela tela
+savepoint b;
+insert into medicoes.controle_manutencao_inicio (cliente, mes) values ('PROVA 30', '2099-06-01');
+rollback to b;
+reset role;
+select (select count(*) from medicoes.controle_valores v join medicoes.controle_periodos p on p.id = v.periodo_id
+         where p.cliente = 'PROVA 30' and v.categoria = 'manutencao' and p.mes = '2099-01-01') as manutencao_de_janeiro_0,
+       (select mes from medicoes.controle_manutencao_inicio_atual where cliente = 'PROVA 30') as inicio_continua_2099_01;
+rollback;
+*/

@@ -98,6 +98,7 @@ export function Grade({
   podeLancar,
   anteriorId = null,
   celulasDoAnterior = [],
+  manutencaoDosBoletins = false,
 }: {
   periodo: Periodo;
   /** O rótulo do mês anterior ("Agosto 2026"), para dizer de onde veio o saldo. */
@@ -111,7 +112,14 @@ export function Grade({
   /** O período anterior e as células dele: onde a compensação da importação é lançada. */
   anteriorId?: number | null;
   celulasDoAnterior?: Celula[];
+  /**
+   * Do mês de início em diante (0029), a manutenção vem dos boletins: aparece
+   * sem campo, não se salva e a importação da planilha não a preenche.
+   */
+  manutencaoDosBoletins?: boolean;
 }) {
+  // As categorias que se digitam neste mês.
+  const digitadas = (c: Categoria) => !(manutencaoDosBoletins && c === "manutencao");
   const router = useRouter();
   const inicial = useMemo(() => dasCelulas(regioes, celulas), [regioes, celulas]);
   const [valores, setValores] = useState<Valores>(inicial);
@@ -136,7 +144,7 @@ export function Grade({
     compensacoes.filter((x) => chave(x.regiaoId, x.categoria) === k).reduce((t, x) => t + x.faturado, 0);
 
   const mudadas: CelulaLancada[] = regioes.flatMap((r) =>
-    CATEGORIAS.flatMap((c) => {
+    CATEGORIAS.filter(digitadas).flatMap((c) => {
       const k = chave(r.id, c);
       const a = valores[k];
       const b = inicial[k];
@@ -186,9 +194,11 @@ export function Grade({
       return;
     }
     const id = new Map(regioes.map((r) => [r.nome, r.id]));
-    const { celulas: convertidas, compensacoes: acertos } = doEmAbertoParaOMes(leitura, (reg, c) =>
-      veio.get(chave(id.get(reg)!, c)) ?? 0,
-    );
+    const lidas = doEmAbertoParaOMes(leitura, (reg, c) => veio.get(chave(id.get(reg)!, c)) ?? 0);
+    const convertidas = lidas.celulas.filter((x) => digitadas(x.categoria));
+    // A compensação entre categorias mexe na manutenção quando ela entra no
+    // par: com a manutenção vinda dos boletins, não há onde lançá-la.
+    const acertos = manutencaoDosBoletins ? [] : lidas.compensacoes;
     // Sem o período anterior no sistema não há onde lançar a compensação: ela
     // volta a ser ajuste no medido, como antes.
     setCompensacoes(
@@ -271,7 +281,9 @@ export function Grade({
     }
     const id = new Map(regioes.map((r) => [r.nome, r.id]));
     setCompensacoes([]);
-    const convertidas = daPlanilhaParaOMes(linhas, (reg, c) => veio.get(chave(id.get(reg)!, c)) ?? 0);
+    const convertidas = daPlanilhaParaOMes(linhas, (reg, c) => veio.get(chave(id.get(reg)!, c)) ?? 0).filter((x) =>
+      digitadas(x.categoria),
+    );
     setValores((v) => {
       const novo = { ...v };
       for (const x of convertidas) {
@@ -393,7 +405,12 @@ export function Grade({
 
       <Painel
         titulo={`Medições de ${periodo.rotulo}`}
-        descricao={`${deOnde} + medido no mês − faturado no mês = saldo, base a base.`}
+        descricao={
+          `${deOnde} + medido no mês − faturado no mês = saldo, base a base.` +
+          (manutencaoDosBoletins
+            ? ` A manutenção vem dos boletins: o medido é o dos BMs de ${periodo.rotulo.split(" ")[0].toLowerCase()} fechados, e o faturado é o das notas marcadas no mês seguinte.`
+            : "")
+        }
         acoes={
           podeLancar && (
             <>
@@ -588,8 +605,26 @@ export function Grade({
                         >
                           {v ? emReais(v) : "—"}
                         </span>
-                        {entrada(k, "medido", `${ROTULO_CATEGORIA[c]} medido no mês — ${r.nome}`)}
-                        {entrada(k, "faturado", `${ROTULO_CATEGORIA[c]} faturado no mês — ${r.nome}`)}
+                        {digitadas(c) ? (
+                          <>
+                            {entrada(k, "medido", `${ROTULO_CATEGORIA[c]} medido no mês — ${r.nome}`)}
+                            {entrada(k, "faturado", `${ROTULO_CATEGORIA[c]} faturado no mês — ${r.nome}`)}
+                          </>
+                        ) : (
+                          (["medido", "faturado"] as const).map((campo) => (
+                            <span
+                              key={campo}
+                              title={
+                                campo === "medido"
+                                  ? "Dos boletins: as OMs dos BMs fechados deste mês, nesta região"
+                                  : "Dos boletins: as notas marcadas no mês seguinte, nesta região"
+                              }
+                              className="truncate rounded-lg border border-dashed border-borda px-2 py-1.5 text-right tabular-nums text-texto-2"
+                            >
+                              {valor(valores[k][campo]) ? emReais(valor(valores[k][campo])) : "—"}
+                            </span>
+                          ))
+                        )}
                       </Fragment>
                     );
                   })}

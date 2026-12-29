@@ -13,6 +13,10 @@ export interface Resultado {
 }
 
 function recado(erro: { code?: string; message: string }, oQue: string): string {
+  // A manutenção do mês de início em diante vem dos boletins (0029).
+  if (/manutencao_vem_dos_boletins/.test(erro.message)) {
+    return "A manutenção deste mês vem dos boletins e não se digita. Lance só locação e indenização.";
+  }
   // O recebimento trata o 42501 dele antes; aqui é o controle (a 0011).
   if (erro.code === "42501") {
     return `Seu usuário não pode ${oQue}: quem lança as medições é ${quemLanca("controle")}.`;
