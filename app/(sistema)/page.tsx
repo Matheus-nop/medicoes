@@ -3,6 +3,7 @@ import { sessaoAtual } from "@/lib/supabase/papel";
 import { podeLancar } from "@/lib/medicoes/papeis";
 import { situacaoLida, type BoletimAtual } from "@/lib/medicoes/medicoes";
 import type { Base } from "@/lib/medicoes/bases";
+import type { Vinculo } from "@/lib/medicoes/arquivo";
 import { Medicoes, type SaldoLido } from "./painel";
 
 export const dynamic = "force-dynamic";
@@ -16,7 +17,7 @@ export default async function PaginaMedicoes({
   const mesInicial = /^\d{6}$|^0$/.test(q.mes ?? "") ? Number(q.mes) : null;
   const supabase = await createClient();
 
-  const [boletins, porCliente, itens, bases, sessao, regioes] = await Promise.all([
+  const [boletins, porCliente, itens, bases, sessao, regioes, vinculos] = await Promise.all([
     supabase.from("boletins_atual").select("*").order("id", { ascending: false }),
     supabase.from("por_cliente").select("*"),
     // Só o número da OM e o boletim dela: é o que a colagem precisa para dizer
@@ -28,6 +29,9 @@ export default async function PaginaMedicoes({
     sessaoAtual(),
     // A ordem das regiões do controle é a ordem dos botões de regional.
     supabase.from("controle_regioes").select("nome, ordem").order("ordem"),
+    // Os nomes do mesmo cliente (0012): a colagem acha a base do "AGUAS DO RIO
+    // 4 SPE" quando o Sisloc a escreve no "AEGEA SANEAMENTO…".
+    supabase.from("vinculos_de_cliente").select("nome, cliente"),
   ]);
   const ordemDasRegionais = [
     ...new Set(((regioes.data ?? []) as { nome: string }[]).map((r) => r.nome.trim().toUpperCase())),
@@ -74,6 +78,7 @@ export default async function PaginaMedicoes({
       }))}
       jaMedidas={jaMedidas}
       bases={bases.error ? [] : ((bases.data ?? []) as Base[])}
+      vinculos={vinculos.error ? [] : ((vinculos.data ?? []) as Vinculo[])}
       podeMexer={podeLancar(sessao.papel, "boletim")}
       mesInicial={mesInicial}
       regionalInicial={q.regional ?? null}

@@ -177,12 +177,18 @@ export function dadosDoBoletimNovo(
 // As palavras que não dizem qual é a base: "BASE GRANDE DIÂMETRO - RIO NORTE"
 // e "GRANDE DIAMETRO RIO NORTE" são a mesma.
 const PALAVRAS_VAZIAS = new Set(["BASE", "BLOCO", "DE", "DO", "DA", "DOS", "DAS", "E"]);
+// O plural não muda a base: o Sisloc escreve "GRANDES DIÂMETROS - VILA KOSMOS"
+// para a "GRANDE DIÂMETRO - VILA KOSMOS" do cadastro. Tira o S do fim das
+// palavras de mais de três letras (nos dois lados, então "KOSMOS" e "KOSMO"
+// também se acham).
+const singular = (p: string) => (p.length > 3 && p.endsWith("S") ? p.slice(0, -1) : p);
 const palavrasDaBase = (nome: string) =>
   new Set(
     chaveDoDestino("", nome)
       .slice(1)
       .split(" ")
-      .filter((p) => p && !PALAVRAS_VAZIAS.has(p)),
+      .filter((p) => p && !PALAVRAS_VAZIAS.has(p))
+      .map(singular),
   );
 
 /** Quanto dois nomes de base se parecem: a parte das palavras em comum (0 a 1), sem BASE, BLOCO e acento. */
@@ -283,4 +289,96 @@ export function acharFicha<
     const [x, y] = [nota(a), nota(b)];
     return y[0] - x[0] || y[1] - x[1] || y[2] - x[2] || a.id - b.id;
   })[0];
+}
+
+/** Como a colagem achou a base do cadastro. */
+export type ComoAchouABase = "nome" | "grupo" | "parecida";
+
+/**
+ * A base do cadastro para um grupo da colagem do Sisloc. Em ordem:
+ *
+ * - **nome**: a do mesmo cliente com esse nome ou outro nome (`acharBase`);
+ * - **grupo**: a de outro nome de cliente do mesmo grupo (o vínculo) com esse
+ *   nome — o Sisloc põe a mesma base ora no "AGUAS DO RIO 4 SPE", ora no
+ *   "AEGEA SANEAMENTO…", e o cadastro só tinha um;
+ * - **parecida**: no grupo, a única com o nome quase igual (três quartos das
+ *   palavras, sem plural nem ordem: "INTERIOR LESTE" é a "LESTE - INTERIOR").
+ *   A tela pede para conferir — é escolha do sistema, não da pessoa.
+ *
+ * Sem nenhuma, `parecidas` traz as do grupo que lembram o nome, para a pessoa
+ * escolher em vez de abrir uma base nova. A base do próprio cliente sem
+ * regional (a que a colagem abriu sozinha) perde para a do grupo que tem.
+ */
+export function baseDaColagem<T extends Pick<Base, "cliente" | "nome"> & { apelidos?: string[] | null; regional?: string | null; id?: number }>(
+  bases: T[],
+  cliente: string,
+  nome: string | null | undefined,
+  grupoDe: (cliente: string) => string = (c) => chaveDoDestino(c, ""),
+): { base: T | null; como: ComoAchouABase | null; parecidas: T[] } {
+  if (!nome?.trim()) return { base: null, como: null, parecidas: [] };
+  const g = grupoDe(cliente);
+  const doGrupo = bases.filter((b) => grupoDe(b.cliente) === g);
+  const temRegional = (b: T) => Boolean(b.regional?.trim());
+  const k = chaveDaBase("", nome);
+  const peloNome = doGrupo
+    .filter((b) => [b.nome, ...(b.apelidos ?? [])].some((n) => chaveDaBase("", n) === k))
+    .sort((a, b) => Number(temRegional(b)) - Number(temRegional(a)) || (a.id ?? 0) - (b.id ?? 0));
+
+  const doCliente = acharBase(bases, cliente, nome);
+  if (doCliente && temRegional(doCliente)) return { base: doCliente, como: "nome", parecidas: [] };
+  const comRegional = peloNome.filter(temRegional);
+  if (comRegional.length) {
+    const b = comRegional[0];
+    const como = chaveDoDestino(b.cliente, "") === chaveDoDestino(cliente, "") ? "nome" : "grupo";
+    return { base: b, como, parecidas: [] };
+  }
+
+  // A parecida, entre as que não têm este nome — a base sem regional com o
+  // nome do Sisloc é justamente a que a colagem abriu por não achar a certa.
+  const nota = (b: T) => Math.max(...[b.nome, ...(b.apelidos ?? [])].map((n) => semelhancaDeNomes(nome, n)));
+  const outras = doGrupo.filter((b) => !peloNome.includes(b) && b !== doCliente);
+  const parecidas = basesParecidas(outras, nome, cliente, 4, grupoDe).filter((b) => nota(b) >= 0.5);
+  const [primeira, segunda] = parecidas;
+  if (primeira && nota(primeira) >= 0.75 && (!segunda || nota(segunda) < nota(primeira))) {
+    return { base: primeira, como: "parecida", parecidas };
+  }
+  // Nada melhor: a do próprio cliente (ou do grupo) com este nome, mesmo sem regional.
+  if (doCliente) return { base: doCliente, como: "nome", parecidas };
+  if (peloNome.length) return { base: peloNome[0], como: "grupo", parecidas };
+  return { base: null, como: null, parecidas };
+}
+
+/**
+ * A ficha da base para o cliente do Sisloc, quando a escolhida é de outro nome
+ * de cliente do grupo: os mesmos dados — regional, responsável, local da obra,
+ * os campos da AEGEA —, com o nome do Sisloc entre os outros nomes. É o que
+ * faz o boletim achar a regional (e entrar no controle) sem que ninguém
+ * preencha de novo o que o cadastro já sabia.
+ */
+export function copiaDaBase(
+  b: Base,
+  cliente: string,
+  nomeDoSisloc: string | null | undefined,
+): Omit<Base, "id" | "atualizado_em"> {
+  const outros = [...(b.apelidos ?? [])];
+  const s = nomeDoSisloc?.trim();
+  if (s && ![b.nome, ...outros].some((n) => chaveDaBase("", n) === chaveDaBase("", s))) outros.push(s);
+  return {
+    cliente,
+    nome: b.nome,
+    responsavel: b.responsavel,
+    email: b.email,
+    telefone: b.telefone,
+    local_obra: b.local_obra,
+    observacao: b.observacao,
+    modelo: b.modelo,
+    regional: b.regional ?? null,
+    apelidos: outros,
+    projeto: b.projeto ?? null,
+    municipio: b.municipio ?? null,
+    superintendencia: b.superintendencia ?? null,
+    bloco: b.bloco ?? null,
+    coordenador: b.coordenador ?? null,
+    coordenador_contato: b.coordenador_contato ?? null,
+  };
 }

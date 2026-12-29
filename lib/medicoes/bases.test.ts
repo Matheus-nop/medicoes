@@ -2,7 +2,7 @@
 
 import { strictEqual as e, deepStrictEqual } from "node:assert/strict";
 import { test } from "node:test";
-import { acharBase, acharBaseEmQualquerCliente, acharFicha, basesDoCliente, basesParecidas, semelhancaDeNomes, dadosDoBoletimNovo, proximoDocumento, regionaisDosBoletins, regionalDoBoletim } from "./bases.ts";
+import { acharBase, acharBaseEmQualquerCliente, acharFicha, baseDaColagem, copiaDaBase, basesDoCliente, basesParecidas, semelhancaDeNomes, dadosDoBoletimNovo, proximoDocumento, regionaisDosBoletins, regionalDoBoletim } from "./bases.ts";
 
 const CLI = "AEGEA SANEAMENTO E PARTICIPAÇÕES S.A";
 
@@ -152,4 +152,71 @@ test("a semelhança dos nomes: as palavras em comum, sem BASE, BLOCO e acento", 
   // o número do bloco conta: diferencia uma base da outra
   e(semelhancaDeNomes("BASE GRANDE DIAMETRO - RIO NORTE", "GRANDE DIÂMETRO - RIO NORTE - BLOCO 4"), 0.8);
   e(semelhancaDeNomes("VCG - CAV - PENHA", "GRANDE DIÂMETRO - CENTRO SUL"), 0);
+});
+
+// O grupo do Águas do Rio / AEGEA, como o vínculo (0012) o monta.
+const AR4 = "AGUAS DO RIO 4 SPE S.A";
+const grupo = (c: string) => (/AGUAS DO RIO|AEGEA/i.test(c.normalize("NFD").replace(/[\u0300-\u036f]/g, "")) ? "AGUAS" : c);
+const cadastroDoGrupo = [
+  { id: 1, cliente: AR4, nome: "GRANDE DIÂMETRO - VILA KOSMOS", regional: "VILA KOSMOS", apelidos: [], responsavel: "DANILO", email: null, telefone: null, local_obra: "RUA ALECRIM, 1085", observacao: null, modelo: "aguas" as const },
+  { id: 2, cliente: AR4, nome: "NORTE - VILA KOSMOS", regional: "VILA KOSMOS", apelidos: [], responsavel: null, email: null, telefone: null, local_obra: null, observacao: null, modelo: "aguas" as const },
+  { id: 3, cliente: CLI, nome: "LESTE - INTERIOR", regional: "INTERIOR", apelidos: [], responsavel: "MARCOS", email: null, telefone: null, local_obra: null, observacao: null, modelo: "aguas" as const },
+];
+
+test("a colagem acha a base com o nome no plural e as palavras em outra ordem", () => {
+  const a = baseDaColagem(cadastroDoGrupo, AR4, "GRANDES DIÂMETROS - VILA KOSMOS", grupo);
+  e(a.base?.id, 1);
+  e(a.como, "parecida");
+  // "INTERIOR LESTE" no Sisloc, no outro nome de cliente do grupo
+  const b = baseDaColagem(cadastroDoGrupo, AR4, "BASE INTERIOR LESTE", grupo);
+  e(b.base?.id, 3);
+  e(b.como, "parecida");
+});
+
+test("a colagem acha a base de outro nome de cliente do grupo pelo nome", () => {
+  const r = baseDaColagem(cadastroDoGrupo, "AEGEA SANEAMENTO E PARTICIPACOES S.A.", "BASE GRANDE DIAMETRO - VILA KOSMOS", grupo);
+  e(r.base?.id, 1);
+  e(r.como, "grupo");
+  // fora do grupo, não
+  e(baseDaColagem(cadastroDoGrupo, "RIO+ SANEAMENTO", "GRANDE DIAMETRO - VILA KOSMOS", grupo).base, null);
+});
+
+test("a base que a colagem abriu sozinha, sem regional, perde para a do grupo", () => {
+  const comAberta = [
+    ...cadastroDoGrupo,
+    { id: 9, cliente: CLI, nome: "GRANDE DIAMETRO - VILA KOSMOS", regional: null, apelidos: [], responsavel: null, email: null, telefone: null, local_obra: null, observacao: null, modelo: null },
+  ];
+  const r = baseDaColagem(comAberta, CLI, "GRANDE DIAMETRO - VILA KOSMOS", grupo);
+  e(r.base?.id, 1);
+  e(r.como, "grupo");
+});
+
+test("a base em branco que a colagem abriu com o nome do Sisloc perde para a parecida com regional", () => {
+  const comAberta = [
+    ...cadastroDoGrupo,
+    { id: 10, cliente: AR4, nome: "GRANDES DIÂMETROS VILA KOSMOS", regional: null, apelidos: [], responsavel: null, email: null, telefone: null, local_obra: null, observacao: null, modelo: null },
+  ];
+  const r = baseDaColagem(comAberta, AR4, "GRANDES DIÂMETROS VILA KOSMOS", grupo);
+  e(r.base?.id, 1);
+  e(r.como, "parecida");
+  // sem a parecida, fica a que existe
+  e(baseDaColagem(comAberta.filter((b) => b.id !== 1), AR4, "GRANDES DIÂMETROS VILA KOSMOS", grupo).base?.id, 10);
+});
+
+test("nome que não lembra nenhuma não chuta, e as parecidas vêm para escolher", () => {
+  const r = baseDaColagem(cadastroDoGrupo, AR4, "VILA KOSMOS - OPERAÇÃO NOVA", grupo);
+  e(r.base, null);
+  deepStrictEqual(r.parecidas.map((b) => b.id).sort(), [1, 2]);
+  // duas igualmente parecidas: não escolhe sozinha
+  e(baseDaColagem(cadastroDoGrupo, AR4, "KOSMOS VILA", grupo).base, null);
+});
+
+test("a cópia da base para o cliente do Sisloc leva a regional e guarda o nome do Sisloc", () => {
+  const c = copiaDaBase(cadastroDoGrupo[0], CLI, "GRANDES DIÂMETROS - VILA KOSMOS");
+  e(c.cliente, CLI);
+  e(c.nome, "GRANDE DIÂMETRO - VILA KOSMOS");
+  e(c.regional, "VILA KOSMOS");
+  e(c.responsavel, "DANILO");
+  deepStrictEqual(c.apelidos, ["GRANDES DIÂMETROS - VILA KOSMOS"]);
+  deepStrictEqual(copiaDaBase(cadastroDoGrupo[0], CLI, "GRANDE DIAMETRO - VILA KOSMOS").apelidos, []);
 });
