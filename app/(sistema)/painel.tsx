@@ -16,7 +16,7 @@ import {
   SoLeitura,
   Vazio,
 } from "@/components/ui";
-import { basesDosBoletins, boletinsPorBase, daBase, doMes, mesesDosBoletins } from "@/lib/medicoes/arquivo";
+import { basesDosBoletins, boletinsPorBase, daBase, doMes, mesesDosBoletins, type Vinculo } from "@/lib/medicoes/arquivo";
 import { regionaisDosBoletins, regionalDoBoletim, type Base } from "@/lib/medicoes/bases";
 import { quemLanca } from "@/lib/medicoes/papeis";
 import { pastasPorBase } from "@/lib/medicoes/pastas";
@@ -68,6 +68,7 @@ export function Medicoes({
   porCliente,
   jaMedidas,
   bases = [],
+  vinculos = [],
   podeMexer = true,
   mesInicial = null,
   regionalInicial = null,
@@ -78,6 +79,8 @@ export function Medicoes({
   jaMedidas: Record<string, string>;
   /** O cadastro de bases, para a colagem mostrar o que o boletim novo puxa. */
   bases?: Base[];
+  /** Os nomes do mesmo cliente (0012): a colagem procura a base no grupo. */
+  vinculos?: Vinculo[];
   /** O papel é do time que lança boletim (a 0011). Quem não é, só lê. */
   podeMexer?: boolean;
   /** O mês que veio no endereço (`?mes=202608`): voltar do boletim não perde o filtro. */
@@ -211,7 +214,7 @@ export function Medicoes({
       </div>
 
       {podeMexer ? (
-        <ColarDoSisloc abertos={abertos} jaMedidas={jaMedidas} bases={bases} todos={boletins} />
+        <ColarDoSisloc abertos={abertos} jaMedidas={jaMedidas} bases={bases} vinculos={vinculos} todos={boletins} />
       ) : (
         <SoLeitura>
           Você vê os boletins, mas quem cola do Sisloc e lança é {quemLanca("boletim")}.

@@ -218,6 +218,15 @@ desfaz isso logo depois de criar.
   das OMs: a OM que chegou em 23/09 e entra em outubro é do BM de outubro,
   porque o de setembro já saiu. E o "BASE" da frente do nome do Sisloc não
   conta para achar a base (`chaveDaBase`: "BASE SUL - ROCHA" é a "SUL - ROCHA").
+  A base se procura também no **grupo** do cliente (o vínculo): o Sisloc põe
+  a mesma base ora no "AGUAS DO RIO 4 SPE", ora no "AEGEA SANEAMENTO…", e a
+  ficha de um nome vira a do outro ao abrir, com a regional
+  (`baseDaColagem`, `copiaDaBase`). Sem a do nome, a de nome **quase igual**
+  — três quartos das palavras, sem plural nem ordem: "GRANDES DIÂMETROS VILA
+  KOSMOS" é a "GRANDE DIÂMETRO - VILA KOSMOS", "INTERIOR LESTE" é a "LESTE -
+  INTERIOR" — vem escolhida com aviso para conferir; menos que isso, as
+  parecidas aparecem para escolher. A base sem regional com o nome do Sisloc
+  (a que a colagem abria em branco) perde para a certa.
 - **BMs em aberto** (`/boletins/abertos`): a conferência dos boletins que
   recebem OMs o mês todo, por regional, um cartão por base. Cada cartão diz o
   que pede antes de fechar (`pendenciasDoAberto`, `lib/medicoes/abertos.ts`):
