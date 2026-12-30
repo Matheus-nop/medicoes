@@ -189,6 +189,17 @@ desfaz isso logo depois de criar.
   boletins apresentados de um recorte, um por página, num PDF só — a pasta da
   regional de uma vez. O aberto fica de fora (é prévia). O papel é o mesmo da
   folha de cada boletim (`PapelDoBoletim`).
+- **papel unificado** (`/boletins/juntar` → `/boletins/juntos?ids=`): vários
+  BMs apresentados do mesmo cliente num papel só, para mandar ao cliente de
+  uma vez (o de outubro, novembro e dezembro que ficaram sem enviar). Entra
+  por "Unificar boletins" na pasta da base; a busca da base aceita as
+  palavras em qualquer ordem ("CAMPO GRANDE GSO" é a "GSO - CAMPO GRANDE"). O
+  papel é o do modelo (rio_mais ou aguas) com o selo MEDIÇÃO UNIFICADA, os
+  Documentos Nº e os meses de todos no topo, o quadro dos boletins, uma faixa
+  e um subtotal por BM e o total. **Nada se grava**: cada BM continua com o
+  seu número e o seu andamento; "Marcar como enviados" anda os fechados
+  juntos, um andamento em cada. Aberto não entra, nem cliente diferente
+  (`porQueNaoUnifica`, `lib/medicoes/unificado.ts`).
 - **mês de referência**: o "AGOSTO/2026" do boletim. A tela inicial filtra
   por ele (e pela base), e os números do topo passam a ser os do recorte. O
   mês se acha pela chave (`ordemDaReferencia`), não pela grafia; fica no

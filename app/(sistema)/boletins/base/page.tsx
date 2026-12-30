@@ -113,6 +113,15 @@ export default async function PastaDaBase({
                 PDF de todos ({apresentados.length})
               </Link>
             )}
+            {apresentados.length > 1 && (
+              <Link
+                href={`/boletins/juntar?${new URLSearchParams({ cliente: pasta.cliente, base: pasta.nome })}`}
+                className={ESTILO_BOTAO.contorno}
+                title="Vários boletins desta base num papel só, para mandar ao cliente de uma vez"
+              >
+                Unificar boletins
+              </Link>
+            )}
           </>
         }
       />
