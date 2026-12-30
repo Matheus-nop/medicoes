@@ -30,14 +30,14 @@ import { dataCurta } from "../../../formato";
  * as do modelo, não os tokens do sistema: o papel é do cliente.
  */
 
-type Variante = "rio_mais" | "aguas";
+export type Variante = "rio_mais" | "aguas";
 
-const COLUNAS: Record<Variante, number[]> = {
+export const COLUNAS: Record<Variante, number[]> = {
   rio_mais: [8, 62, 20, 16, 14, 22, 20, 42],
   aguas: [6, 59, 20, 15, 15, 19, 19, 19, 33],
 };
 
-const CABECALHO: Record<Variante, string[]> = {
+export const CABECALHO: Record<Variante, string[]> = {
   rio_mais: [
     "ITEM",
     "DESCRIÇÃO DO EQUIPAMENTO / SERVIÇO",
@@ -61,12 +61,12 @@ const CABECALHO: Record<Variante, string[]> = {
   ],
 };
 
-const SUBTITULO: Record<Variante, string> = {
+export const SUBTITULO: Record<Variante, string> = {
   rio_mais: "MANUTENÇÃO DE EQUIPAMENTOS · RIO+ SANEAMENTO",
   aguas: "MANUTENÇÃO DE EQUIPAMENTOS · ÁGUAS DO RIO / AEGEA",
 };
 
-function Rotulo({ children }: { children: React.ReactNode }) {
+export function Rotulo({ children }: { children: React.ReactNode }) {
   return (
     <p className="text-[6.5pt] leading-tight font-bold tracking-wide text-[#8A8A93] uppercase">
       {children}
@@ -74,7 +74,7 @@ function Rotulo({ children }: { children: React.ReactNode }) {
   );
 }
 
-function Dado({ rotulo, valor }: { rotulo: string; valor: React.ReactNode }) {
+export function Dado({ rotulo, valor }: { rotulo: string; valor: React.ReactNode }) {
   return (
     <div className="border-b border-[#D8DBE4] pt-0.5 pb-1">
       <Rotulo>{rotulo}</Rotulo>
@@ -195,37 +195,7 @@ export function Papel2026({
         </thead>
         <tbody>
           {itens.map((i, n) => (
-            <tr
-              key={i.id}
-              className={`h-[5mm] break-inside-avoid ${n % 2 ? "bg-[#F7F8FB]" : "bg-white"}`}
-            >
-              <td className="border border-[#D8DBE4] text-center text-[#8A8A93]">{n + 1}</td>
-              <td className="border border-[#D8DBE4] px-1 leading-tight">{i.equipamento ?? ""}</td>
-              <td className="border border-[#D8DBE4] text-center">{i.patrimonio ?? ""}</td>
-              <td className="border border-[#D8DBE4] text-center">{dataCurta(dataDaOm(i))}</td>
-              {/* Nº OM é a OM de entrada; PROPOSTA, a OM principal do Sisloc. */}
-              {!comStatus && (
-                <td className="border border-[#D8DBE4] text-center">{i.om_retirada ?? ""}</td>
-              )}
-              <td className="border border-[#D8DBE4] text-center">{i.om}</td>
-              <td className="border border-[#D8DBE4] px-1 text-center tabular-nums">
-                {emReais(i.valor)}
-              </td>
-              {comStatus ? (
-                <td
-                  className={`border border-[#D8DBE4] text-center text-[7.5pt] font-bold ${
-                    i.faturada ? "text-[#1E7B4A]" : "text-[#2B2B2B]"
-                  }`}
-                >
-                  {statusDaOm(i)}
-                </td>
-              ) : (
-                <td className="border border-[#D8DBE4] text-center">{i.recibo_entrega ?? ""}</td>
-              )}
-              <td className="border border-[#D8DBE4] px-1 text-[7pt] leading-tight">
-                {i.observacao ?? ""}
-              </td>
-            </tr>
+            <LinhaDaOm key={i.id} item={i} n={n} comStatus={comStatus} />
           ))}
           {Array.from({ length: vazias }, (_, k) => {
             const n = itens.length + k;
@@ -276,5 +246,33 @@ export function Papel2026({
         </p>
       </div>
     </div>
+  );
+}
+
+/** Uma OM no papel: a mesma linha no boletim e no papel unificado. */
+export function LinhaDaOm({ item, n, comStatus }: { item: ItemDoBoletim; n: number; comStatus: boolean }) {
+  return (
+    <tr className={`h-[5mm] break-inside-avoid ${n % 2 ? "bg-[#F7F8FB]" : "bg-white"}`}>
+      <td className="border border-[#D8DBE4] text-center text-[#8A8A93]">{n + 1}</td>
+      <td className="border border-[#D8DBE4] px-1 leading-tight">{item.equipamento ?? ""}</td>
+      <td className="border border-[#D8DBE4] text-center">{item.patrimonio ?? ""}</td>
+      <td className="border border-[#D8DBE4] text-center">{dataCurta(dataDaOm(item))}</td>
+      {/* Nº OM é a OM de entrada; PROPOSTA, a OM principal do Sisloc. */}
+      {!comStatus && <td className="border border-[#D8DBE4] text-center">{item.om_retirada ?? ""}</td>}
+      <td className="border border-[#D8DBE4] text-center">{item.om}</td>
+      <td className="border border-[#D8DBE4] px-1 text-center tabular-nums">{emReais(item.valor)}</td>
+      {comStatus ? (
+        <td
+          className={`border border-[#D8DBE4] text-center text-[7.5pt] font-bold ${
+            item.faturada ? "text-[#1E7B4A]" : "text-[#2B2B2B]"
+          }`}
+        >
+          {statusDaOm(item)}
+        </td>
+      ) : (
+        <td className="border border-[#D8DBE4] text-center">{item.recibo_entrega ?? ""}</td>
+      )}
+      <td className="border border-[#D8DBE4] px-1 text-[7pt] leading-tight">{item.observacao ?? ""}</td>
+    </tr>
   );
 }
